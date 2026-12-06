@@ -1,0 +1,79 @@
+<?php
+session_start();
+
+require_once __DIR__ . '/../src/CustomerOrderService.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, private');
+header('X-Content-Type-Options: nosniff');
+
+function placeOrderRespond(int $status, array $response): void
+{
+    http_response_code($status);
+    echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+function placeOrderIsLocalRequest(): bool
+{
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $remoteAddress = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $localHosts = ['localhost', 'localhost:8000', '127.0.0.1', '127.0.0.1:8000', '[::1]', '[::1]:8000'];
+
+    return in_array($host, $localHosts, true)
+        && in_array($remoteAddress, ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true);
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    placeOrderRespond(405, ['success' => false, 'message' => 'Use POST to place an order.']);
+}
+
+$customerId = filter_var($_SESSION['customer_id'] ?? null, FILTER_VALIDATE_INT);
+if ($customerId === false || $customerId < 1) {
+    placeOrderRespond(401, ['success' => false, 'message' => 'Sign in again before placing your order.']);
+}
+
+$request = json_decode(file_get_contents('php://input'), true);
+if (!is_array($request)) {
+    placeOrderRespond(400, ['success' => false, 'message' => 'The order request could not be read. Reload the cart and try again.']);
+}
+
+$sessionToken = $_SESSION['cust_order_csrf'] ?? null;
+$postedToken = $request['csrf_token'] ?? null;
+if (!is_string($sessionToken) || !is_string($postedToken) || !hash_equals($sessionToken, $postedToken)) {
+    placeOrderRespond(403, ['success' => false, 'message' => 'This request expired. Reload the cart and try again.']);
+}
+
+$addressId = filter_var($request['address_id'] ?? null, FILTER_VALIDATE_INT);
+$checkoutToken = $request['checkout_token'] ?? null;
+if ($addressId === false || $addressId < 1
+    || !is_string($checkoutToken) || !preg_match('/^[a-f0-9]{64}$/', $checkoutToken)) {
+    placeOrderRespond(400, ['success' => false, 'message' => 'Choose a saved address and try again.']);
+}
+
+try {
+    $orderReference = (new CustomerOrderService())->placeFromCart(
+        (int)$customerId,
+        (int)$addressId,
+        $checkoutToken
+    );
+    placeOrderRespond(200, [
+        'success' => true,
+        'order_reference' => $orderReference,
+    ]);
+} catch (InvalidArgumentException $exception) {
+    placeOrderRespond(422, ['success' => false, 'message' => $exception->getMessage()]);
+} catch (DomainException $exception) {
+    placeOrderRespond(409, ['success' => false, 'message' => $exception->getMessage()]);
+} catch (Throwable $exception) {
+    error_log('Customer order could not be placed: ' . $exception->getMessage());
+    $response = [
+        'success' => false,
+        'message' => 'Your order could not be placed right now. Please try again later.',
+    ];
+    if (placeOrderIsLocalRequest()) {
+        $response['diagnostic'] = get_class($exception) . ': ' . $exception->getMessage();
+    }
+    placeOrderRespond(503, $response);
+}

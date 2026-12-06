@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Maps API Test</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 8px;
+            font-size: 28px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 24px;
+        }
+        .api-key-display {
+            background: #f5f5f5;
+            border-radius: 8px;
+            padding: 12px;
+            font-family: monospace;
+            font-size: 13px;
+            color: #333;
+            word-break: break-all;
+            margin-bottom: 20px;
+        }
+        .test-section {
+            margin-bottom: 24px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid #eee;
+        }
+        .test-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        .test-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .test-title::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #667eea;
+        }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+        input, select {
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.2s;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        input[type="text"] {
+            flex: 1;
+            min-width: 200px;
+        }
+        button {
+            padding: 12px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .result {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 16px;
+            margin-top: 16px;
+            font-family: monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .result.success {
+            border-left: 4px solid #28a745;
+        }
+        .result.error {
+            border-left: 4px solid #dc3545;
+            background: #fff5f5;
+        }
+        .result.loading {
+            border-left: 4px solid #ffc107;
+            background: #fffde7;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: 10px;
+        }
+        .status-badge.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status-badge.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .status-badge.loading {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .map-container {
+            height: 400px;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-top: 16px;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+        }
+        .info-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 16px;
+        }
+        .info-label {
+            font-size: 12px;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+        .info-value {
+            font-size: 14px;
+            color: #333;
+            font-weight: 500;
+        }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 8px;
+        }
+        .tab {
+            padding: 8px 16px;
+            background: none;
+            border: none;
+            color: #888;
+            font-weight: 500;
+            border-radius: 8px 8px 0 0;
+        }
+        .tab.active {
+            color: #667eea;
+            background: #f0f2ff;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        .error-message {
+            color: #dc3545;
+            font-size: 14px;
+            margin-top: 8px;
+        }
+        .success-message {
+            color: #28a745;
+            font-size: 14px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h1>🗺️ Google Maps API Test</h1>
+            <p class="subtitle">Test your Google Maps API key with various services</p>
+            
+            <div class="api-key-display">
+                <strong>API Key:</strong> AIzaSyByaPYBwub9i5NNuKCiREdGMlz1XZ999Ws
+            </div>
+
+            <!-- API Key Status -->
+            <div class="test-section">
+                <div class="test-title">API Key Validation <span id="api-status" class="status-badge loading">Testing...</span></div>
+                <div id="api-result" class="result loading">Testing API key validity...</div>
+            </div>
+
+            <!-- Tabs for different tests -->
+            <div class="tabs">
+                <button class="tab active" data-tab="geocode">📍 Geocoding</button>
+                <button class="tab" data-tab="reverse">🔄 Reverse Geocoding</button>
+                <button class="tab" data-tab="places">🏪 Places Nearby</button>
+                <button class="tab" data-tab="map">🗺️ Map Display</button>
+            </div>
+
+            <!-- Geocoding Test -->
+            <div class="tab-content active" id="tab-geocode">
+                <div class="test-section">
+                    <div class="test-title">Address to Coordinates</div>
+                    <div class="input-group">
+                        <input type="text" id="geocode-input" placeholder="Enter address (e.g., 'Times Square, New York')" value="Times Square, New York, NY">
+                        <button id="geocode-btn" onclick="testGeocoding()">Test Geocoding</button>
+                    </div>
+                    <div id="geocode-result" class="result">Enter an address and click "Test Geocoding" to see results...</div>
+                </div>
+            </div>
+
+            <!-- Reverse Geocoding Test -->
+            <div class="tab-content" id="tab-reverse">
+                <div class="test-section">
+                    <div class="test-title">Coordinates to Address</div>
+                    <div class="input-group">
+                        <input type="text" id="lat-input" placeholder="Latitude" value="40.7580">
+                        <input type="text" id="lng-input" placeholder="Longitude" value="-73.9855">
+                        <button id="reverse-btn" onclick="testReverseGeocoding()">Test Reverse Geocoding</button>
+                    </div>
+                    <div id="reverse-result" class="result">Enter coordinates and click "Test Reverse Geocoding" to see results...</div>
+                </div>
+            </div>
+
+            <!-- Places Nearby Test -->
+            <div class="tab-content" id="tab-places">
+                <div class="test-section">
+                    <div class="test-title">Nearby Places Search</div>
+                    <div class="input-group">
+                        <input type="text" id="places-lat" placeholder="Latitude" value="40.7580">
+                        <input type="text" id="places-lng" placeholder="Longitude" value="-73.9855">
+                        <select id="places-type">
+                            <option value="restaurant">🍽️ Restaurants</option>
+                            <option value="cafe">☕ Cafes</option>
+                            <option value="hospital">🏥 Hospitals</option>
+                            <option value="bank">🏦 Banks</option>
+                            <option value="gas_station">⛽ Gas Stations</option>
+                            <option value="shopping_mall">🛍️ Shopping Malls</option>
+                        </select>
+                        <button id="places-btn" onclick="testPlacesNearby()">Search Places</button>
+                    </div>
+                    <div id="places-result" class="result">Enter location and select type to search nearby places...</div>
+                </div>
+            </div>
+
+            <!-- Map Display Test -->
+            <div class="tab-content" id="tab-map">
+                <div class="test-section">
+                    <div class="test-title">Interactive Map</div>
+                    <div class="input-group">
+                        <input type="text" id="map-lat" placeholder="Latitude" value="40.7580">
+                        <input type="text" id="map-lng" placeholder="Longitude" value="-73.9855">
+                        <input type="text" id="map-zoom" placeholder="Zoom (1-20)" value="15">
+                        <button id="map-btn" onclick="loadMap()">Load Map</button>
+                    </div>
+                    <div class="map-container">
+                        <div id="map"></div>
+                    </div>
+                    <div id="map-result" class="result" style="margin-top: 16px;">Enter coordinates and click "Load Map" to display map...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Get Current Location -->
+        <div class="test-section">
+            <div class="test-title">📍 Get My Current Location</div>
+            <div class="input-group">
+                <button id="get-location-btn" onclick="getCurrentLocation()">📍 Get Current Location</button>
+                <button id="watch-location-btn" onclick="toggleWatchLocation()" style="background: linear-gradient(135deg, #28a745 0%, #20c997 100%);">👁️ Watch Position</button>
+            </div>
+            <div id="location-result" class="result">Click "Get Current Location" to detect your position using browser Geolocation API...</div>
+            <div id="location-accuracy" class="info-item" style="display: none; margin-top: 12px;">
+                <div class="info-label">Accuracy</div>
+                <div class="info-value" id="accuracy-value">--</div>
+            </div>
+        </div>
+
+        <!-- Quick Test Buttons -->
+        <div class="card">
+            <h3 style="margin-bottom: 16px;">🚀 Quick Tests</h3>
+            <div class="input-group" style="flex-wrap: wrap;">
+                <button onclick="runQuickTest('nyc')">🗽 New York City</button>
+                <button onclick="runQuickTest('london')">🇬🇧 London</button>
+                <button onclick="runQuickTest('tokyo')">🇯🇵 Tokyo</button>
+                <button onclick="runQuickTest('sydney')">🇦🇺 Sydney</button>
+                <button onclick="runQuickTest('dubai')">🇦🇪 Dubai</button>
+                <button onclick="runQuickTest('singapore')">🇸🇬 Singapore</button>
+            </div>
+            <div id="quick-result" class="result" style="margin-top: 16px;">Click a quick test button to test geocoding for major cities...</div>
+        </div>
+    </div>
+
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyByaPYBwub9i5NNuKCiREdGMlz1XZ999Ws&libraries=places&callback=initMap" async defer></script>
+    
+    <script>
+        let map = null;
+        let geocoder = null;
+        let placesService = null;
+        let apiKeyValid = false;
+
+        // Tab switching
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+            });
+        });
+
+        function initMap() {
+            geocoder = new google.maps.Geocoder();
+            updateApiStatus(true, 'API key is valid! Google Maps loaded successfully.');
+            
+            // Initialize places service with a dummy map (will be replaced when map loads)
+            const dummyMap = new google.maps.Map(document.createElement('div'));
+            placesService = new google.maps.places.PlacesService(dummyMap);
+        }
+
+        function updateApiStatus(valid, message) {
+            const statusEl = document.getElementById('api-status');
+            const resultEl = document.getElementById('api-result');
+            
+            if (valid) {
+                statusEl.textContent = 'Valid ✓';
+                statusEl.className = 'status-badge success';
+                resultEl.className = 'result success';
+            } else {
+                statusEl.textContent = 'Invalid ✗';
+                statusEl.className = 'status-badge error';
+                resultEl.className = 'result error';
+            }
+            resultEl.textContent = message;
+            apiKeyValid = valid;
+        }
+
+        function formatResult(data, label = 'Result') {
+            if (typeof data === 'object') {
+                return `${label}:\n${JSON.stringify(data, null, 2)}`;
+            }
+            return `${label}:\n${data}`;
+        }
+
+        // Test Geocoding (Address -> Coordinates)
+        function testGeocoding() {
+            const address = document.getElementById('geocode-input').value.trim();
+            const resultEl = document.getElementById('geocode-result');
+            const btn = document.getElementById('geocode-btn');
+            
+            if (!address) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Please enter an address';
+                return;
+            }
+            
+            if (!geocoder) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Geocoder not initialized. API key may be invalid.';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Testing...';
+            resultEl.className = 'result loading';
+            resultEl.textContent = `Geocoding: "${address}"...\n\nPlease wait...`;
+
+            geocoder.geocode({ address: address }, (results, status) => {
+                btn.disabled = false;
+                btn.textContent = 'Test Geocoding';
+                
+                if (status === 'OK' && results[0]) {
+                    const location = results[0].geometry.location;
+                    const formatted = results[0].formatted_address;
+                    const placeId = results[0].place_id;
+                    const types = results[0].types.join(', ');
+                    
+                    resultEl.className = 'result success';
+                    resultEl.textContent = formatResult({
+                        formatted_address: formatted,
+                        latitude: location.lat(),
+                        longitude: location.lng(),
+                        place_id: placeId,
+                        address_types: types,
+                        viewport: {
+                            northeast: {
+                                lat: results[0].geometry.viewport.getNorthEast().lat(),
+                                lng: results[0].geometry.viewport.getNorthEast().lng()
+                            },
+                            southwest: {
+                                lat: results[0].geometry.viewport.getSouthWest().lat(),
+                                lng: results[0].geometry.viewport.getSouthWest().lng()
+                            }
+                        }
+                    }, 'Geocoding Success');
+                } else {
+                    resultEl.className = 'result error';
+                    resultEl.textContent = formatResult({
+                        status: status,
+                        error: getGeocodeErrorMessage(status)
+                    }, 'Geocoding Failed');
+                }
+            });
+        }
+
+        // Test Reverse Geocoding (Coordinates -> Address)
+        function testReverseGeocoding() {
+            const lat = parseFloat(document.getElementById('lat-input').value);
+            const lng = parseFloat(document.getElementById('lng-input').value);
+            const resultEl = document.getElementById('reverse-result');
+            const btn = document.getElementById('reverse-btn');
+            
+            if (isNaN(lat) || isNaN(lng)) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Please enter valid latitude and longitude';
+                return;
+            }
+            
+            if (!geocoder) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Geocoder not initialized. API key may be invalid.';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Testing...';
+            resultEl.className = 'result loading';
+            resultEl.textContent = `Reverse geocoding: ${lat}, ${lng}...\n\nPlease wait...`;
+
+            geocoder.geocode({ location: { lat, lng } }, (results, status) => {
+                btn.disabled = false;
+                btn.textContent = 'Test Reverse Geocoding';
+                
+                if (status === 'OK' && results[0]) {
+                    const formatted = results[0].formatted_address;
+                    const placeId = results[0].place_id;
+                    const types = results[0].types.join(', ');
+                    
+                    // Get all address components
+                    const components = {};
+                    results[0].address_components.forEach(comp => {
+                        comp.types.forEach(type => {
+                            if (!components[type]) components[type] = [];
+                            components[type].push(comp.long_name);
+                        });
+                    });
+                    
+                    resultEl.className = 'result success';
+                    resultEl.textContent = formatResult({
+                        formatted_address: formatted,
+                        place_id: placeId,
+                        address_types: types,
+                        address_components: components,
+                        geometry: {
+                            location: { lat: results[0].geometry.location.lat(), lng: results[0].geometry.location.lng() },
+                            location_type: results[0].geometry.location_type
+                        }
+                    }, 'Reverse Geocoding Success');
+                } else {
+                    resultEl.className = 'result error';
+                    resultEl.textContent = formatResult({
+                        status: status,
+                        error: getGeocodeErrorMessage(status)
+                    }, 'Reverse Geocoding Failed');
+                }
+            });
+        }
+
+        // Test Places Nearby
+        function testPlacesNearby() {
+            const lat = parseFloat(document.getElementById('places-lat').value);
+            const lng = parseFloat(document.getElementById('places-lng').value);
+            const type = document.getElementById('places-type').value;
+            const resultEl = document.getElementById('places-result');
+            const btn = document.getElementById('places-btn');
+            
+            if (isNaN(lat) || isNaN(lng)) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Please enter valid latitude and longitude';
+                return;
+            }
+            
+            if (!placesService) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Places service not initialized. API key may be invalid or Places library not loaded.';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Searching...';
+            resultEl.className = 'result loading';
+            resultEl.textContent = `Searching for ${type} near ${lat}, ${lng}...\n\nPlease wait...`;
+
+            const request = {
+                location: new google.maps.LatLng(lat, lng),
+                radius: 1500,
+                type: type
+            };
+
+            placesService.nearbySearch(request, (results, status) => {
+                btn.disabled = false;
+                btn.textContent = 'Search Places';
+                
+                if (status === 'OK' && results.length > 0) {
+                    const places = results.slice(0, 10).map(place => ({
+                        name: place.name,
+                        place_id: place.place_id,
+                        vicinity: place.vicinity,
+                        rating: place.rating || 'N/A',
+                        user_ratings_total: place.user_ratings_total || 0,
+                        types: place.types,
+                        location: {
+                            lat: place.geometry.location.lat(),
+                            lng: place.geometry.location.lng()
+                        },
+                        open_now: place.opening_hours?.open_now,
+                        price_level: place.price_level
+                    }));
+                    
+                    resultEl.className = 'result success';
+                    resultEl.textContent = formatResult({
+                        total_found: results.length,
+                        showing: places.length,
+                        places: places
+                    }, 'Places Nearby Search Success');
+                } else {
+                    resultEl.className = 'result error';
+                    resultEl.textContent = formatResult({
+                        status: status,
+                        error: getPlacesErrorMessage(status)
+                    }, 'Places Search Failed');
+                }
+            });
+        }
+
+        // Load Map
+        function loadMap() {
+            const lat = parseFloat(document.getElementById('map-lat').value);
+            const lng = parseFloat(document.getElementById('map-lng').value);
+            const zoom = parseInt(document.getElementById('map-zoom').value) || 15;
+            const resultEl = document.getElementById('map-result');
+            const btn = document.getElementById('map-btn');
+            
+            if (isNaN(lat) || isNaN(lng)) {
+                resultEl.className = 'result error';
+                resultEl.textContent = 'Please enter valid latitude and longitude';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Loading...';
+            resultEl.className = 'result loading';
+            resultEl.textContent = `Loading map at ${lat}, ${lng} with zoom ${zoom}...`;
+
+            try {
+                if (map) {
+                    map.setCenter({ lat, lng });
+                    map.setZoom(zoom);
+                } else {
+                    map = new google.maps.Map(document.getElementById('map'), {
+                        center: { lat, lng },
+                        zoom: zoom,
+                        mapTypeControl: true,
+                        streetViewControl: true,
+                        fullscreenControl: true
+                    });
+                    
+                    // Update places service with real map
+                    placesService = new google.maps.places.PlacesService(map);
+                }
+                
+                // Add marker
+                new google.maps.Marker({
+                    position: { lat, lng },
+                    map: map,
+                    title: `Location: ${lat}, ${lng}`
+                });
+
+                btn.disabled = false;
+                btn.textContent = 'Load Map';
+                resultEl.className = 'result success';
+                resultEl.textContent = formatResult({
+                    center: { lat, lng },
+                    zoom: zoom,
+                    map_type: map.getMapTypeId(),
+                    bounds: {
+                        ne: { lat: map.getBounds().getNorthEast().lat(), lng: map.getBounds().getNorthEast().lng() },
+                        sw: { lat: map.getBounds().getSouthWest().lat(), lng: map.getBounds().getSouthWest().lng() }
+                    }
+                }, 'Map Loaded Successfully');
+            } catch (error) {
+                btn.disabled = false;
+                btn.textContent = 'Load Map';
+                resultEl.className = 'result error';
+                resultEl.textContent = formatResult({
+                    error: error.message
+                }, 'Map Load Failed');
+            }
+        }
+
+        // Quick test for major cities
+        function runQuickTest(city) {
+            const cities = {
+                nyc: { address: 'New York City, NY, USA', lat: 40.7128, lng: -74.0060 },
+                london: { address: 'London, UK', lat: 51.5074, lng: -0.1278 },
+                tokyo: { address: 'Tokyo, Japan', lat: 35.6762, lng: 139.6503 },
+                sydney: { address: 'Sydney, Australia', lat: -33.8688, lng: 151.2093 },
+                dubai: { address: 'Dubai, UAE', lat: 25.2048, lng: 55.2708 },
+                singapore: { address: 'Singapore', lat: 1.3521, lng: 103.8198 }
+            };
+            
+            const cityData = cities[city];
+            if (!cityData) return;
+            
+            const resultEl = document.getElementById('quick-result');
+            resultEl.className = 'result loading';
+            resultEl.textContent = `Quick testing ${city.toUpperCase()}...\n\nGeocoding address: "${cityData.address}"\nReverse geocoding: ${cityData.lat}, ${cityData.lng}\n\nPlease wait...`;
+            
+            // Test geocoding
+            geocoder.geocode({ address: cityData.address }, (geoResults, geoStatus) => {
+                let output = `=== QUICK TEST: ${city.toUpperCase()} ===\n\n`;
+                
+                if (geoStatus === 'OK' && geoResults[0]) {
+                    const loc = geoResults[0].geometry.location;
+                    output += `✅ GEOCODING SUCCESS\n`;
+                    output += `Address: ${geoResults[0].formatted_address}\n`;
+                    output += `Coordinates: ${loc.lat()}, ${loc.lng()}\n`;
+                    output += `Place ID: ${geoResults[0].place_id}\n\n`;
+                } else {
+                    output += `❌ GEOCODING FAILED: ${geoStatus} - ${getGeocodeErrorMessage(geoStatus)}\n\n`;
+                }
+                
+                // Test reverse geocoding
+                geocoder.geocode({ location: { lat: cityData.lat, lng: cityData.lng } }, (revResults, revStatus) => {
+                    if (revStatus === 'OK' && revResults[0]) {
+                        output += `✅ REVERSE GEOCODING SUCCESS\n`;
+                        output += `Address: ${revResults[0].formatted_address}\n`;
+                        output += `Place ID: ${revResults[0].place_id}\n\n`;
+                    } else {
+                        output += `❌ REVERSE GEOCODING FAILED: ${revStatus} - ${getGeocodeErrorMessage(revStatus)}\n\n`;
+                    }
+                    
+                    // Test places nearby
+                    if (placesService) {
+                        placesService.nearbySearch({
+                            location: new google.maps.LatLng(cityData.lat, cityData.lng),
+                            radius: 1000,
+                            type: 'restaurant'
+                        }, (placeResults, placeStatus) => {
+                            if (placeStatus === 'OK') {
+                                output += `✅ PLACES NEARBY SUCCESS\n`;
+                                output += `Found ${placeResults.length} restaurants nearby\n`;
+                                if (placeResults.length > 0) {
+                                    output += `Top result: ${placeResults[0].name} (${placeResults[0].rating || 'N/A'}★)\n`;
+                                }
+                            } else {
+                                output += `❌ PLACES NEARBY FAILED: ${placeStatus} - ${getPlacesErrorMessage(placeStatus)}\n`;
+                            }
+                            
+                            resultEl.className = 'result success';
+                            resultEl.textContent = output;
+                        });
+                    } else {
+                        output += `⚠️ PLACES SERVICE NOT AVAILABLE\n`;
+                        resultEl.className = 'result success';
+                        resultEl.textContent = output;
+                    }
+                });
+            });
+        }
+
+        // Error message helpers
+        function getGeocodeErrorMessage(status) {
+            const messages = {
+                'ZERO_RESULTS': 'No results found for the given address/coordinates',
+                'OVER_QUERY_LIMIT': 'Query limit exceeded. Try again later.',
+                'REQUEST_DENIED': 'Request denied. Check API key restrictions and billing.',
+                'INVALID_REQUEST': 'Invalid request. Missing address or lat/lng.',
+                'UNKNOWN_ERROR': 'Unknown server error. Try again.',
+                'ERROR': 'Request timed out or server error.'
+            };
+            return messages[status] || `Unknown error: ${status}`;
+        }
+
+        function getPlacesErrorMessage(status) {
+            const messages = {
+                'ZERO_RESULTS': 'No places found for the given location and type',
+                'OVER_QUERY_LIMIT': 'Query limit exceeded. Try again later.',
+                'REQUEST_DENIED': 'Request denied. Check API key restrictions, billing, and Places API enabled.',
+                'INVALID_REQUEST': 'Invalid request. Check parameters.',
+                'UNKNOWN_ERROR': 'Unknown server error. Try again.',
+                'NOT_FOUND': 'The referenced place was not found.'
+            };
+            return messages[status] || `Unknown error: ${status}`;
+        }
+
+        // Handle Google Maps API load error
+        window.gm_authFailure = function() {
+            updateApiStatus(false, 'API key is invalid or has restrictions preventing use.\n\nPossible issues:\n1. API key is incorrect\n2. API key has HTTP referrer restrictions that don\'t match this domain\n3. Google Maps JavaScript API is not enabled in Google Cloud Console\n4. Billing is not enabled on the project\n5. Daily quota exceeded');
+        };
+
+                // Get Current Location using Browser Geolocation API
+                let watchId = null;
+
+                function getCurrentLocation() {
+                    const resultEl = document.getElementById('location-result');
+                    const accuracyEl = document.getElementById('location-accuracy');
+                    const btn = document.getElementById('get-location-btn');
+            
+                    if (!navigator.geolocation) {
+                        resultEl.className = 'result error';
+                        resultEl.textContent = '❌ Geolocation is not supported by your browser';
+                        return;
+                    }
+
+                    btn.disabled = true;
+                    btn.textContent = '📍 Getting Location...';
+                    resultEl.className = 'result loading';
+                    resultEl.textContent = 'Requesting location permission...\n\nPlease allow location access in browser prompt.';
+                    accuracyEl.style.display = 'none';
+
+                    navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                            btn.disabled = false;
+                            btn.textContent = '📍 Get Current Location';
+                    
+                            const { latitude, longitude, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp } = position.coords;
+                            const date = new Date(timestamp);
+                    
+                            resultEl.className = 'result success';
+                            resultEl.textContent = formatResult({
+                                latitude: latitude,
+                                longitude: longitude,
+                                accuracy_meters: Math.round(accuracy),
+                                altitude_meters: altitude ? Math.round(altitude) : 'N/A',
+                                altitude_accuracy_meters: altitudeAccuracy ? Math.round(altitudeAccuracy) : 'N/A',
+                                heading_degrees: heading ? Math.round(heading) : 'N/A',
+                                speed_mps: speed ? speed.toFixed(2) : 'N/A',
+                                timestamp: date.toISOString(),
+                                timestamp_local: date.toLocaleString(),
+                                google_maps_url: `https://www.google.com/maps/@${latitude},${longitude},18z`
+                            }, '✅ Current Location Found');
+                    
+                            accuracyEl.style.display = 'block';
+                            document.getElementById('accuracy-value').textContent = `±${Math.round(accuracy)} meters (${getAccuracyDescription(accuracy)})`;
+                    
+                            // Auto-fill other tabs
+                            document.getElementById('lat-input').value = latitude.toFixed(6);
+                            document.getElementById('lng-input').value = longitude.toFixed(6);
+                            document.getElementById('places-lat').value = latitude.toFixed(6);
+                            document.getElementById('places-lng').value = longitude.toFixed(6);
+                            document.getElementById('map-lat').value = latitude.toFixed(6);
+                            document.getElementById('map-lng').value = longitude.toFixed(6);
+                    
+                            // Show on map automatically
+                            showLocationOnMap(latitude, longitude, 16);
+                    
+                            // Reverse geocode to get address
+                            if (geocoder) {
+                                geocoder.geocode({ location: { lat: latitude, lng: longitude } }, (results, status) => {
+                                    if (status === 'OK' && results[0]) {
+                                        resultEl.textContent += `\n\n📍 Reverse Geocoded Address:\n${results[0].formatted_address}`;
+                                    }
+                                });
+                            }
+                        },
+                        (error) => {
+                            btn.disabled = false;
+                            btn.textContent = '📍 Get Current Location';
+                            resultEl.className = 'result error';
+                    
+                            const messages = {
+                                1: 'Permission denied. Please allow location access in browser settings.',
+                                2: 'Position unavailable. GPS/Network location failed.',
+                                3: 'Timeout. Location request took too long.'
+                            };
+                            resultEl.textContent = `❌ Error: ${messages[error.code] || 'Unknown error'}\n\nCode: ${error.code}\nMessage: ${error.message}`;
+                        },
+                        {
+                            enableHighAccuracy: true,
+                            timeout: 15000,
+                            maximumAge: 0
+                        }
+                    );
+                }
+
+                function showLocationOnMap(lat, lng, zoom = 16) {
+                    const resultEl = document.getElementById('map-result');
+                    const mapContainer = document.getElementById('map');
+            
+                    try {
+                        if (map) {
+                            map.setCenter({ lat, lng });
+                            map.setZoom(zoom);
+                        } else {
+                            map = new google.maps.Map(mapContainer, {
+                                center: { lat, lng },
+                                zoom: zoom,
+                                mapTypeControl: true,
+                                streetViewControl: true,
+                                fullscreenControl: true
+                            });
+                    
+                            // Update places service with real map
+                            placesService = new google.maps.places.PlacesService(map);
+                        }
+                
+                        // Remove existing markers
+                        if (window.currentLocationMarker) {
+                            window.currentLocationMarker.setMap(null);
+                        }
+                
+                        // Add marker for current location
+                        window.currentLocationMarker = new google.maps.Marker({
+                            position: { lat, lng },
+                            map: map,
+                            title: 'Your Current Location',
+                            icon: {
+                                path: google.maps.SymbolPath.CIRCLE,
+                                scale: 12,
+                                fillColor: '#4285F4',
+                                fillOpacity: 1,
+                                strokeColor: '#FFFFFF',
+                                strokeWeight: 3
+                            },
+                            animation: google.maps.Animation.DROP
+                        });
+                
+                        // Add accuracy circle
+                        if (window.accuracyCircle) {
+                            window.accuracyCircle.setMap(null);
+                        }
+                
+                        // Get accuracy from the last position (we'll need to pass it)
+                        // For now, add a small circle
+                        window.accuracyCircle = new google.maps.Circle({
+                            strokeColor: '#4285F4',
+                            strokeOpacity: 0.8,
+                            strokeWeight: 2,
+                            fillColor: '#4285F4',
+                            fillOpacity: 0.15,
+                            map: map,
+                            center: { lat, lng },
+                            radius: 50 // default 50m
+                        });
+                
+                        // Switch to map tab
+                        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                        document.querySelector('[data-tab="map"]').classList.add('active');
+                        document.getElementById('tab-map').classList.add('active');
+                
+                        resultEl.className = 'result success';
+                        resultEl.textContent = formatResult({
+                            center: { lat, lng },
+                            zoom: zoom,
+                            map_type: map.getMapTypeId(),
+                            marker: 'Current location (blue circle)'
+                        }, '🗺️ Map Centered on Your Location');
+                
+                    } catch (error) {
+                        resultEl.className = 'result error';
+                        resultEl.textContent = formatResult({
+                            error: error.message
+                        }, 'Map Load Failed');
+                    }
+                }
+
+                function toggleWatchLocation() {
+                    const btn = document.getElementById('watch-location-btn');
+                    const resultEl = document.getElementById('location-result');
+            
+                    if (watchId !== null) {
+                        navigator.geolocation.clearWatch(watchId);
+                        watchId = null;
+                        btn.textContent = '👁️ Watch Position';
+                        btn.style.background = 'linear-gradient(135deg, #28a745 0%, #20c997 100%)';
+                        resultEl.textContent += '\n\n⏹️ Stopped watching position.';
+                
+                        // Remove live marker
+                        if (window.watchMarker) {
+                            window.watchMarker.setMap(null);
+                            window.watchMarker = null;
+                        }
+                        if (window.watchAccuracyCircle) {
+                            window.watchAccuracyCircle.setMap(null);
+                            window.watchAccuracyCircle = null;
+                        }
+                        return;
+                    }
+            
+                    if (!navigator.geolocation) {
+                        resultEl.className = 'result error';
+                        resultEl.textContent = '❌ Geolocation is not supported by your browser';
+                        return;
+                    }
+            
+                    btn.textContent = '⏹️ Stop Watching';
+                    btn.style.background = 'linear-gradient(135deg, #dc3545 0%, #c82333 100%)';
+                    resultEl.className = 'result loading';
+                    resultEl.textContent = '👁️ Watching position... (updates will appear below)\n\nMove around to see live updates.';
+            
+                    // Ensure map is loaded
+                    if (!map) {
+                        const lat = parseFloat(document.getElementById('map-lat').value) || 0;
+                        const lng = parseFloat(document.getElementById('map-lng').value) || 0;
+                        if (lat !== 0 || lng !== 0) {
+                            showLocationOnMap(lat, lng, 16);
+                        }
+                    }
+            
+                    watchId = navigator.geolocation.watchPosition(
+                        (position) => {
+                            const { latitude, longitude, accuracy, altitude, heading, speed, timestamp } = position.coords;
+                            const date = new Date(timestamp);
+                    
+                            resultEl.className = 'result success';
+                            resultEl.textContent = formatResult({
+                                latitude: latitude,
+                                longitude: longitude,
+                                accuracy_meters: Math.round(accuracy),
+                                altitude_meters: altitude ? Math.round(altitude) : 'N/A',
+                                heading_degrees: heading ? Math.round(heading) : 'N/A',
+                                speed_mps: speed ? speed.toFixed(2) : 'N/A',
+                                timestamp: date.toLocaleTimeString()
+                            }, `📍 Live Update - ${date.toLocaleTimeString()}`);
+                    
+                            document.getElementById('accuracy-value').textContent = `±${Math.round(accuracy)} meters (${getAccuracyDescription(accuracy)})`;
+                            document.getElementById('location-accuracy').style.display = 'block';
+                    
+                            // Update map with live position
+                            if (map) {
+                                map.setCenter({ lat: latitude, lng: longitude });
+                        
+                                // Update or create live marker
+                                if (window.watchMarker) {
+                                    window.watchMarker.setPosition({ lat: latitude, lng: longitude });
+                                } else {
+                                    window.watchMarker = new google.maps.Marker({
+                                        position: { lat: latitude, lng: longitude },
+                                        map: map,
+                                        title: 'Live Position',
+                                        icon: {
+                                            path: google.maps.SymbolPath.CIRCLE,
+                                            scale: 10,
+                                            fillColor: '#34A853',
+                                            fillOpacity: 1,
+                                            strokeColor: '#FFFFFF',
+                                            strokeWeight: 2
+                                        }
+                                    });
+                                }
+                        
+                                // Update accuracy circle
+                                if (window.watchAccuracyCircle) {
+                                    window.watchAccuracyCircle.setCenter({ lat: latitude, lng: longitude });
+                                    window.watchAccuracyCircle.setRadius(accuracy);
+                                } else {
+                                    window.watchAccuracyCircle = new google.maps.Circle({
+                                        strokeColor: '#34A853',
+                                        strokeOpacity: 0.8,
+                                        strokeWeight: 2,
+                                        fillColor: '#34A853',
+                                        fillOpacity: 0.15,
+                                        map: map,
+                                        center: { lat: latitude, lng: longitude },
+                                        radius: accuracy
+                                    });
+                                }
+                            }
+                        },
+                        (error) => {
+                            const messages = {
+                                1: 'Permission denied',
+                                2: 'Position unavailable',
+                                3: 'Timeout'
+                            };
+                            resultEl.className = 'result error';
+                            resultEl.textContent = `❌ Watch Error: ${messages[error.code] || 'Unknown'}\nCode: ${error.code}`;
+                        },
+                        {
+                            enableHighAccuracy: true,
+                            timeout: 10000,
+                            maximumAge: 1000
+                        }
+                    );
+                }
+
+                function getAccuracyDescription(accuracy) {
+                    if (accuracy <= 10) return 'Excellent (GPS)';
+                    if (accuracy <= 50) return 'Good (WiFi/Cell)';
+                    if (accuracy <= 200) return 'Fair (Cell tower)';
+                    return 'Poor (Approximate)';
+                }
+    </script>
+</body>
+</html>

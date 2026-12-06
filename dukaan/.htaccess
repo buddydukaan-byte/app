@@ -1,0 +1,19 @@
+RewriteEngine On
+DirectoryIndex index.php
+
+# Resolve extensionless PHP pages before treating a path as a store slug.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^(.+)$ $1.php [L]
+
+# Public store pages are scoped under /dukaan/{store-slug}.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([a-zA-Z0-9\-]+)/?$ store.php?slug=$1 [L,QSA]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([a-zA-Z0-9\-]+)/(.*)$ store.php?slug=$1&path=$2 [L,QSA]
+
+ErrorDocument 404 /dukaan/404.php

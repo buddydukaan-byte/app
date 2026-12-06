@@ -1,0 +1,10 @@
+{
+    "name": "buddydukaan/neon-php",
+    "description": "Plain PHP project with Neon database",
+    "require": {
+        "vlucas/phpdotenv": "5.6",
+        "ext-pdo_pgsql": "*",
+        "phpmailer/phpmailer": "^7.2",
+        "guzzlehttp/guzzle": "^7.8"
+    }
+}
