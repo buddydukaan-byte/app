@@ -9,7 +9,7 @@ $formData = [];
 
 // Load reCAPTCHA config
 $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../');
-$dotenv->load();
+$dotenv->safeLoad();
 $recaptchaSiteKey = $_ENV['RECAPTCHA_SITE_KEY'] ?? '';
 $recaptchaSecretKey = $_ENV['RECAPTCHA_SECRET_KEY'] ?? '';
 
