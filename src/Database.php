@@ -13,12 +13,12 @@ class Database
         if (self::$instance === null) {
             // Load environment variables
             $dotenv = Dotenv::createImmutable(__DIR__ . '/../');
-            $dotenv->load();
+            $dotenv->safeLoad();
 
             $databaseUrl = $_ENV['DATABASE_URL'] ?? null;
 
             if (!$databaseUrl) {
-                throw new Exception('DATABASE_URL not set in .env file');
+                throw new Exception('DATABASE_URL environment variable is not set');
             }
 
             // Parse the DATABASE_URL

@@ -22,7 +22,7 @@ class CustomerAuth
     public function __construct()
     {
         $dotenv = Dotenv::createImmutable(__DIR__ . '/../');
-        $dotenv->load();
+        $dotenv->safeLoad();
 
         $this->db = $this->createDbConnection();
         $this->httpClient = new Client([
@@ -123,7 +123,7 @@ class CustomerAuth
     {
         $databaseUrl = $_ENV['DATABASE_URL'] ?? null;
         if (!$databaseUrl) {
-            throw new Exception('DATABASE_URL not set in .env file');
+            throw new Exception('DATABASE_URL environment variable is not set');
         }
 
         $parsed = parse_url($databaseUrl);
