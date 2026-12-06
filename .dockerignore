@@ -1,0 +1,8 @@
+.git
+.vscode
+vendor
+.env
+.env.*
+*.log
+Thumbs.db
+desktop.ini
