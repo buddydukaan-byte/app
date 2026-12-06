@@ -1,0 +1,2169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="BuddyDukaan - Take your local shop online. Zero setup, low-cost delivery, more customers.">
+    <title>BuddyDukaan - Your Shop, Online in Minutes</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* CSS Custom Properties - Theme colors will be set by JS */
+        :root {
+            --bg-primary: #ffffff;
+            --bg-secondary: #f8fafc;
+            --bg-tertiary: #f1f5f9;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #94a3b8;
+            --accent-primary: #3b82f6;
+            --accent-secondary: #06b6d4;
+            --accent-tertiary: #22c55e;
+            --accent-warm: #f59e0b;
+            --border-color: #e2e8f0;
+            --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+            --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+            --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-xl: 24px;
+            --transition-fast: 150ms ease;
+            --transition-normal: 250ms ease;
+            --transition-slow: 350ms ease;
+        }
+
+        /* Theme variations - applied via data-theme attribute */
+        [data-theme="ocean"] {
+            --accent-primary: #0ea5e9;
+            --accent-secondary: #06b6d4;
+            --accent-tertiary: #14b8a6;
+            --accent-warm: #f97316;
+        }
+        [data-theme="sunset"] {
+            --accent-primary: #f97316;
+            --accent-secondary: #fb923c;
+            --accent-tertiary: #f43f5e;
+            --accent-warm: #eab308;
+        }
+        [data-theme="forest"] {
+            --accent-primary: #22c55e;
+            --accent-secondary: #16a34a;
+            --accent-tertiary: #0ea5e9;
+            --accent-warm: #f59e0b;
+        }
+        [data-theme="violet"] {
+            --accent-primary: #8b5cf6;
+            --accent-secondary: #a855f7;
+            --accent-tertiary: #ec4899;
+            --accent-warm: #f59e0b;
+        }
+        [data-theme="rose"] {
+            --accent-primary: #ec4899;
+            --accent-secondary: #f43f5e;
+            --accent-tertiary: #ef4444;
+            --accent-warm: #f97316;
+        }
+        [data-theme="amber"] {
+            --accent-primary: #f59e0b;
+            --accent-secondary: #f97316;
+            --accent-tertiary: #eab308;
+            --accent-warm: #22c55e;
+        }
+        [data-theme="cyan"] {
+            --accent-primary: #06b6d4;
+            --accent-secondary: #0ea5e9;
+            --accent-tertiary: #14b8a6;
+            --accent-warm: #f59e0b;
+        }
+        [data-theme="indigo"] {
+            --accent-primary: #6366f1;
+            --accent-secondary: #8b5cf6;
+            --accent-tertiary: #06b6d4;
+            --accent-warm: #f59e0b;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Skip link for accessibility */
+        .skip-link {
+            position: absolute;
+            top: -100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--accent-primary);
+            color: white;
+            padding: 12px 24px;
+            border-radius: var(--radius-md);
+            z-index: 10000;
+            text-decoration: none;
+            font-weight: 600;
+            transition: top var(--transition-fast);
+        }
+        .skip-link:focus {
+            top: 16px;
+        }
+
+        /* Layout */
+        .container {
+            width: 100%;
+            max-width: 1280px;
+            margin: 0 auto;
+            padding: 0 24px;
+        }
+
+        /* Header */
+        header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border-color);
+            z-index: 1000;
+            transition: box-shadow var(--transition-normal);
+        }
+        header.scrolled {
+            box-shadow: var(--shadow-md);
+        }
+
+        .header-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: 72px;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            color: var(--text-primary);
+            font-weight: 800;
+            font-size: 1.5rem;
+            letter-spacing: -0.02em;
+        }
+
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-md);
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.25rem;
+        }
+
+        .nav-links {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            list-style: none;
+        }
+
+        .nav-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 0.9375rem;
+            padding: 10px 16px;
+            border-radius: var(--radius-sm);
+            transition: all var(--transition-fast);
+        }
+        .nav-links a:hover {
+            color: var(--text-primary);
+            background: var(--bg-tertiary);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 24px;
+            border-radius: var(--radius-md);
+            font-weight: 600;
+            font-size: 0.9375rem;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+            white-space: nowrap;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: white;
+            box-shadow: var(--shadow-md);
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+        .btn-primary:active {
+            transform: translateY(0);
+        }
+        .btn-secondary {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+        .btn-secondary:hover {
+            background: var(--border-color);
+        }
+        .btn-large {
+            padding: 16px 32px;
+            font-size: 1rem;
+        }
+
+        .mobile-menu-btn {
+            display: none;
+            background: none;
+            border: none;
+            padding: 8px;
+            cursor: pointer;
+            color: var(--text-primary);
+        }
+
+        /* Hero Section */
+        .hero {
+            padding: 160px 0 100px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: 
+                radial-gradient(ellipse 80% 50% at 50% -20%, var(--accent-primary) 0%, transparent 50%),
+                radial-gradient(ellipse 60% 40% at 100% 100%, var(--accent-secondary) 0%, transparent 50%);
+            opacity: 0.06;
+            pointer-events: none;
+        }
+
+        .hero-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 60px;
+            align-items: center;
+            position: relative;
+            z-index: 1;
+        }
+
+        .hero-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: white;
+            border-radius: 100px;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            margin-bottom: 24px;
+            animation: fadeInUp 0.6s ease forwards;
+        }
+
+        .hero-badge::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            background: white;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        .hero h1 {
+            font-size: clamp(2.5rem, 5vw, 4rem);
+            font-weight: 800;
+            line-height: 1.1;
+            letter-spacing: -0.03em;
+            color: var(--text-primary);
+            margin-bottom: 24px;
+            animation: fadeInUp 0.6s ease 0.1s forwards;
+            opacity: 0;
+        }
+
+        .hero h1 .highlight {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero p {
+            font-size: 1.25rem;
+            color: var(--text-secondary);
+            line-height: 1.7;
+            margin-bottom: 32px;
+            max-width: 540px;
+            animation: fadeInUp 0.6s ease 0.2s forwards;
+            opacity: 0;
+        }
+
+        .hero-actions {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            animation: fadeInUp 0.6s ease 0.3s forwards;
+            opacity: 0;
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Hero Visual */
+        .hero-visual {
+            position: relative;
+            animation: fadeInUp 0.8s ease 0.4s forwards;
+            opacity: 0;
+        }
+
+        .hero-illustration {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        .floating-card {
+            position: absolute;
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 20px 24px;
+            box-shadow: var(--shadow-xl);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            animation: float 6s ease-in-out infinite;
+        }
+
+        .floating-card:nth-child(1) {
+            top: 10%;
+            left: 5%;
+            animation-delay: 0s;
+        }
+        .floating-card:nth-child(2) {
+            top: 30%;
+            right: 5%;
+            animation-delay: 1.5s;
+        }
+        .floating-card:nth-child(3) {
+            bottom: 20%;
+            left: 10%;
+            animation-delay: 3s;
+        }
+        .floating-card:nth-child(4) {
+            bottom: 10%;
+            right: 10%;
+            animation-delay: 4.5s;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            25% { transform: translateY(-12px) rotate(1deg); }
+            50% { transform: translateY(4px) rotate(-0.5deg); }
+            75% { transform: translateY(-8px) rotate(0.5deg); }
+        }
+
+        .card-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+        .card-icon.blue { background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary)); color: white; }
+        .card-icon.green { background: linear-gradient(135deg, var(--accent-tertiary), #16a34a); color: white; }
+        .card-icon.orange { background: linear-gradient(135deg, var(--accent-warm), #f97316); color: white; }
+        .card-icon.purple { background: linear-gradient(135deg, var(--accent-secondary), var(--accent-primary)); color: white; }
+
+        .card-content h4 {
+            font-weight: 700;
+            font-size: 0.9375rem;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+        }
+        .card-content p {
+            font-size: 0.8125rem;
+            color: var(--text-muted);
+        }
+
+        .phone-mockup {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 280px;
+            aspect-ratio: 9/19;
+            background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+            border-radius: 36px;
+            padding: 8px;
+            box-shadow: var(--shadow-xl), 0 0 0 1px rgba(255,255,255,0.1);
+        }
+
+        .phone-screen {
+            width: 100%;
+            height: 100%;
+            background: white;
+            border-radius: 28px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .phone-header {
+            height: 60px;
+            background: var(--bg-primary);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+        }
+
+        .phone-logo {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 1.125rem;
+            color: var(--text-primary);
+        }
+        .phone-logo-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 0.875rem;
+        }
+
+        .phone-content {
+            padding: 20px;
+            height: calc(100% - 60px);
+            overflow-y: auto;
+        }
+
+        .shop-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 16px;
+            margin-bottom: 12px;
+            transition: all var(--transition-fast);
+        }
+        .shop-card:hover {
+            border-color: var(--accent-primary);
+            transform: translateX(4px);
+        }
+
+        .shop-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .shop-avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: var(--radius-md);
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 1rem;
+        }
+
+        .shop-details h5 {
+            font-weight: 600;
+            font-size: 0.875rem;
+            color: var(--text-primary);
+        }
+        .shop-details p {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .shop-tag {
+            margin-left: auto;
+            padding: 4px 10px;
+            background: linear-gradient(135deg, var(--accent-tertiary), #16a34a);
+            color: white;
+            border-radius: 100px;
+            font-size: 0.6875rem;
+            font-weight: 600;
+        }
+
+        /* Stats Bar */
+        .stats-bar {
+            padding: 60px 0;
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-color);
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 32px;
+            text-align: center;
+        }
+
+        .stat-item {
+            animation: fadeInUp 0.6s ease forwards;
+            opacity: 0;
+        }
+        .stat-item:nth-child(1) { animation-delay: 0.1s; }
+        .stat-item:nth-child(2) { animation-delay: 0.2s; }
+        .stat-item:nth-child(3) { animation-delay: 0.3s; }
+        .stat-item:nth-child(4) { animation-delay: 0.4s; }
+
+        .stat-number {
+            font-size: clamp(2.5rem, 4vw, 3.5rem);
+            font-weight: 800;
+            line-height: 1;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+        }
+
+        .stat-label {
+            font-size: 1rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        /* Features Section */
+        .features {
+            padding: 100px 0;
+        }
+
+        .section-header {
+            text-align: center;
+            max-width: 720px;
+            margin: 0 auto 60px;
+        }
+
+        .section-tag {
+            display: inline-block;
+            padding: 8px 16px;
+            background: var(--bg-tertiary);
+            color: var(--accent-primary);
+            border-radius: 100px;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+
+        .section-header h2 {
+            font-size: clamp(2rem, 3.5vw, 3rem);
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+            margin-bottom: 16px;
+        }
+
+        .section-header p {
+            font-size: 1.125rem;
+            color: var(--text-secondary);
+            line-height: 1.7;
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 24px;
+        }
+
+        .feature-card {
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 40px 32px;
+            transition: all var(--transition-normal);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .feature-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform var(--transition-normal);
+        }
+
+        .feature-card:hover {
+            transform: translateY(-8px);
+            box-shadow: var(--shadow-xl);
+            border-color: transparent;
+        }
+        .feature-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .feature-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: var(--radius-lg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            margin-bottom: 24px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: white;
+        }
+
+        .feature-card h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+        }
+
+        .feature-card p {
+            color: var(--text-secondary);
+            line-height: 1.7;
+        }
+
+        /* How It Works */
+        .how-it-works {
+            padding: 100px 0;
+            background: var(--bg-secondary);
+        }
+
+        .steps-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 32px;
+            position: relative;
+        }
+
+        .steps-grid::before {
+            content: '';
+            position: absolute;
+            top: 40px;
+            left: 10%;
+            right: 10%;
+            height: 2px;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+            z-index: 0;
+        }
+
+        .step {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            padding: 0 20px;
+        }
+
+        .step-number {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: white;
+            border: 3px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 24px;
+            font-size: 2rem;
+            font-weight: 800;
+            color: var(--text-muted);
+            transition: all var(--transition-normal);
+            position: relative;
+        }
+
+        .step:hover .step-number {
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
+            transform: scale(1.1);
+            box-shadow: 0 0 0 8px rgba(59, 130, 246, 0.15);
+        }
+
+        .step.active .step-number {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border-color: transparent;
+            color: white;
+        }
+
+        .step h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+        }
+
+        .step p {
+            color: var(--text-secondary);
+            line-height: 1.7;
+        }
+
+        /* Testimonials */
+        .testimonials {
+            padding: 100px 0;
+        }
+
+        .testimonials-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 24px;
+        }
+
+        .testimonial-card {
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 32px;
+            transition: all var(--transition-normal);
+        }
+
+        .testimonial-card:hover {
+            box-shadow: var(--shadow-lg);
+            border-color: transparent;
+        }
+
+        .stars {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 16px;
+            color: var(--accent-warm);
+        }
+
+        .testimonial-text {
+            font-size: 1rem;
+            line-height: 1.7;
+            color: var(--text-secondary);
+            margin-bottom: 20px;
+        }
+
+        .testimonial-author {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .author-avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 1rem;
+        }
+
+        .author-info h5 {
+            font-weight: 600;
+            color: var(--text-primary);
+            font-size: 0.9375rem;
+        }
+        .author-info p {
+            font-size: 0.8125rem;
+            color: var(--text-muted);
+        }
+
+        /* CTA Section */
+        .cta {
+            padding: 100px 0;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            position: relative;
+            overflow: hidden;
+        }
+
+        .cta::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+            animation: rotate 20s linear infinite;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .cta-content {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            max-width: 720px;
+            margin: 0 auto;
+        }
+
+        .cta h2 {
+            font-size: clamp(2rem, 3.5vw, 3rem);
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+            color: white;
+            margin-bottom: 16px;
+        }
+
+        .cta p {
+            font-size: 1.125rem;
+            color: rgba(255,255,255,0.9);
+            margin-bottom: 32px;
+        }
+
+        .cta .btn-primary {
+            background: white;
+            color: var(--accent-primary);
+        }
+        .cta .btn-primary:hover {
+            background: var(--bg-tertiary);
+            transform: translateY(-2px);
+        }
+
+        .cta .btn-secondary {
+            background: transparent;
+            border-color: rgba(255,255,255,0.3);
+            color: white;
+        }
+        .cta .btn-secondary:hover {
+            background: rgba(255,255,255,0.1);
+            border-color: white;
+        }
+
+        /* Footer */
+        footer {
+            background: var(--bg-primary);
+            border-top: 1px solid var(--border-color);
+            padding: 60px 0 32px;
+        }
+
+        .footer-grid {
+            display: grid;
+            grid-template-columns: 2fr repeat(3, 1fr);
+            gap: 48px;
+            margin-bottom: 48px;
+        }
+
+        .footer-brand .logo {
+            margin-bottom: 16px;
+        }
+
+        .footer-brand p {
+            color: var(--text-secondary);
+            line-height: 1.7;
+            max-width: 300px;
+        }
+
+        .footer-column h4 {
+            font-size: 0.875rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 20px;
+        }
+
+        .footer-links {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .footer-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 0.9375rem;
+            transition: color var(--transition-fast);
+        }
+        .footer-links a:hover {
+            color: var(--accent-primary);
+        }
+
+        .footer-bottom {
+            padding-top: 32px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .footer-bottom p {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+
+        .social-links {
+            display: flex;
+            gap: 12px;
+        }
+
+        .social-links a {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-md);
+            background: var(--bg-tertiary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: all var(--transition-fast);
+        }
+        .social-links a:hover {
+            background: var(--accent-primary);
+            color: white;
+        }
+
+        /* Responsive - Comprehensive Breakpoints */
+                /* Large Desktop (1440px+) */
+                @media (min-width: 1440px) {
+                    .container {
+                        max-width: 1400px;
+                        padding: 0 48px;
+                    }
+                    .hero {
+                        padding: 180px 0 120px;
+                    }
+                    .hero-illustration {
+                        max-width: 580px;
+                    }
+                    .phone-mockup {
+                        width: 320px;
+                    }
+                    .features,
+                    .how-it-works,
+                    .testimonials,
+                    .cta {
+                        padding: 120px 0;
+                    }
+                }
+
+                /* Desktop / Laptop (1024px - 1439px) */
+                @media (max-width: 1280px) {
+                    .container {
+                        padding: 0 32px;
+                    }
+                    .hero-illustration {
+                        max-width: 500px;
+                    }
+                }
+
+        @media (max-width: 1024px) {
+            .hero-content {
+                grid-template-columns: 1fr;
+                gap: 40px;
+                text-align: center;
+            }
+            .hero p {
+                margin-left: auto;
+                margin-right: auto;
+            }
+            .hero-actions {
+                justify-content: center;
+            }
+            .hero-visual {
+                order: -1;
+            }
+                    .hero-illustration {
+                        max-width: 480px;
+                    }
+                    .phone-mockup {
+                        width: 260px;
+                    }
+            .features-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .testimonials-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .footer-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+                    .steps-grid {
+                        gap: 24px;
+                    }
+                    .step-number {
+                        width: 70px;
+                        height: 70px;
+                        font-size: 1.75rem;
+                    }
+        }
+
+                /* Tablet Landscape (768px - 1023px) */
+                @media (max-width: 900px) {
+                    .floating-card {
+                        padding: 16px 20px;
+                        gap: 12px;
+                    }
+                    .card-icon {
+                        width: 40px;
+                        height: 40px;
+                        font-size: 1.25rem;
+                    }
+                    .card-content h4 {
+                        font-size: 0.875rem;
+                    }
+                    .card-content p {
+                        font-size: 0.75rem;
+                    }
+                }
+
+                /* Tablet Portrait / Large Mobile (640px - 767px) */
+        @media (max-width: 768px) {
+            .nav-links {
+                position: fixed;
+                top: 72px;
+                left: 0;
+                right: 0;
+                background: white;
+                flex-direction: column;
+                padding: 24px;
+                border-bottom: 1px solid var(--border-color);
+                box-shadow: var(--shadow-lg);
+                transform: translateY(-100%);
+                opacity: 0;
+                visibility: hidden;
+                transition: all var(--transition-normal);
+            }
+            .nav-links.open {
+                transform: translateY(0);
+                opacity: 1;
+                visibility: visible;
+            }
+            .mobile-menu-btn {
+                display: flex;
+            }
+            .hero {
+                padding: 130px 0 80px;
+            }
+                    .hero h1 {
+                        font-size: clamp(2rem, 6vw, 3rem);
+                    }
+                    .hero p {
+                        font-size: 1.125rem;
+                    }
+                    .hero-illustration {
+                        max-width: 420px;
+                    }
+                    .phone-mockup {
+                        width: 240px;
+                    }
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 24px;
+            }
+                    .stat-number {
+                        font-size: clamp(2rem, 5vw, 2.75rem);
+                    }
+            .features-grid,
+            .testimonials-grid {
+                grid-template-columns: 1fr;
+            }
+                    .feature-card {
+                        padding: 32px 24px;
+                    }
+            .steps-grid {
+                grid-template-columns: 1fr;
+                gap: 48px;
+            }
+            .steps-grid::before {
+                display: none;
+            }
+                    .step {
+                        display: flex;
+                        align-items: flex-start;
+                        gap: 20px;
+                        text-align: left;
+                        padding: 0;
+                    }
+                    .step-number {
+                        width: 56px;
+                        height: 56px;
+                        font-size: 1.5rem;
+                        margin: 0;
+                        flex-shrink: 0;
+                    }
+                    .step:hover .step-number {
+                        transform: scale(1.05);
+                    }
+            .footer-grid {
+                grid-template-columns: 1fr;
+                gap: 32px;
+            }
+            .footer-bottom {
+                flex-direction: column;
+                text-align: center;
+            }
+                    .cta {
+                        padding: 80px 0;
+                    }
+        }
+
+                /* Mobile (480px - 639px) */
+                @media (max-width: 640px) {
+                    .container {
+                        padding: 0 20px;
+                    }
+                    .header-inner {
+                        height: 64px;
+                    }
+                    .logo {
+                        font-size: 1.25rem;
+                    }
+                    .logo-icon {
+                        width: 36px;
+                        height: 36px;
+                        font-size: 1rem;
+                    }
+                    .btn {
+                        padding: 10px 20px;
+                        font-size: 0.875rem;
+                    }
+                    .btn-large {
+                        padding: 14px 28px;
+                        font-size: 0.9375rem;
+                    }
+                    .hero {
+                        padding: 120px 0 70px;
+                    }
+                    .hero-badge {
+                        font-size: 0.75rem;
+                        padding: 6px 12px;
+                    }
+                    .hero h1 {
+                        font-size: clamp(1.75rem, 7vw, 2.5rem);
+                        margin-bottom: 16px;
+                    }
+                    .hero p {
+                        font-size: 1rem;
+                        margin-bottom: 24px;
+                    }
+                    .hero-actions {
+                        gap: 12px;
+                    }
+                    .hero-illustration {
+                        max-width: 360px;
+                    }
+                    .phone-mockup {
+                        width: 220px;
+                    }
+                    .floating-card {
+                        padding: 14px 16px;
+                        gap: 10px;
+                    }
+                    .card-icon {
+                        width: 36px;
+                        height: 36px;
+                        font-size: 1rem;
+                    }
+                    .card-content h4 {
+                        font-size: 0.8125rem;
+                    }
+                    .card-content p {
+                        font-size: 0.6875rem;
+                    }
+                    .stats-bar {
+                        padding: 48px 0;
+                    }
+                    .stats-grid {
+                        gap: 20px;
+                    }
+                    .stat-label {
+                        font-size: 0.875rem;
+                    }
+                    .features,
+                    .how-it-works,
+                    .testimonials {
+                        padding: 80px 0;
+                    }
+                    .section-header {
+                        margin-bottom: 40px;
+                    }
+                    .section-header h2 {
+                        font-size: clamp(1.5rem, 5vw, 2.25rem);
+                    }
+                    .section-header p {
+                        font-size: 1rem;
+                    }
+                    .feature-card {
+                        padding: 28px 20px;
+                    }
+                    .feature-icon {
+                        width: 48px;
+                        height: 48px;
+                        font-size: 1.25rem;
+                    }
+                    .feature-card h3 {
+                        font-size: 1.125rem;
+                    }
+                    .testimonial-card {
+                        padding: 24px;
+                    }
+                    .testimonial-text {
+                        font-size: 0.9375rem;
+                    }
+                    .author-avatar {
+                        width: 40px;
+                        height: 40px;
+                        font-size: 0.875rem;
+                    }
+                    .footer {
+                        padding: 48px 0 24px;
+                    }
+                    .footer-column h4 {
+                        font-size: 0.8125rem;
+                    }
+                    .footer-links a {
+                        font-size: 0.875rem;
+                    }
+                    .social-links a {
+                        width: 36px;
+                        height: 36px;
+                    }
+                }
+
+                /* Small Mobile (320px - 479px) */
+        @media (max-width: 480px) {
+            .container {
+                padding: 0 16px;
+            }
+                    .header-inner {
+                        height: 60px;
+                    }
+                    .logo {
+                        font-size: 1.125rem;
+                    }
+                    .logo-icon {
+                        width: 32px;
+                        height: 32px;
+                    }
+                    .btn {
+                        padding: 10px 16px;
+                        font-size: 0.8125rem;
+                    }
+                    .btn-large {
+                        padding: 14px 24px;
+                        font-size: 0.875rem;
+                    }
+                    .hero {
+                        padding: 110px 0 60px;
+                    }
+                    .hero-badge {
+                        font-size: 0.6875rem;
+                        padding: 5px 10px;
+                    }
+                    .hero h1 {
+                        font-size: clamp(1.5rem, 8vw, 2rem);
+                        line-height: 1.2;
+                    }
+                    .hero p {
+                        font-size: 0.9375rem;
+                        line-height: 1.6;
+                    }
+            .hero-actions {
+                flex-direction: column;
+                        gap: 10px;
+            }
+            .hero-actions .btn {
+                width: 100%;
+                        justify-content: center;
+                    }
+                    .hero-illustration {
+                        max-width: 320px;
+                    }
+                    .phone-mockup {
+                        width: 200px;
+                    }
+                    .floating-card {
+                        position: static;
+                        margin-bottom: 12px;
+                        animation: none;
+                        box-shadow: var(--shadow-md);
+            }
+                    .floating-card:nth-child(1),
+                    .floating-card:nth-child(2),
+                    .floating-card:nth-child(3),
+                    .floating-card:nth-child(4) {
+                        top: auto;
+                        left: auto;
+                        right: auto;
+                        bottom: auto;
+                    }
+            .stats-grid {
+                grid-template-columns: 1fr;
+                        gap: 16px;
+                    }
+                    .stat-number {
+                        font-size: clamp(1.75rem, 6vw, 2.25rem);
+                    }
+                    .stat-label {
+                        font-size: 0.8125rem;
+                    }
+                    .feature-card {
+                        padding: 24px 16px;
+                    }
+                    .feature-icon {
+                        width: 44px;
+                        height: 44px;
+                        font-size: 1.125rem;
+                    }
+                    .feature-card h3 {
+                        font-size: 1rem;
+                    }
+                    .feature-card p {
+                        font-size: 0.875rem;
+                    }
+                    .step {
+                        gap: 16px;
+                    }
+                    .step-number {
+                        width: 48px;
+                        height: 48px;
+                        font-size: 1.25rem;
+                    }
+                    .step h3 {
+                        font-size: 1.125rem;
+                    }
+                    .step p {
+                        font-size: 0.875rem;
+                    }
+                    .testimonial-card {
+                        padding: 20px 16px;
+                    }
+                    .testimonial-text {
+                        font-size: 0.875rem;
+                    }
+                    .author-avatar {
+                        width: 36px;
+                        height: 36px;
+                        font-size: 0.8125rem;
+                    }
+                    .author-info h5 {
+                        font-size: 0.875rem;
+                    }
+                    .author-info p {
+                        font-size: 0.75rem;
+                    }
+                    .cta {
+                        padding: 60px 0;
+                    }
+                    .cta h2 {
+                        font-size: clamp(1.5rem, 6vw, 2rem);
+                    }
+                    .cta p {
+                        font-size: 1rem;
+                    }
+                    .footer {
+                        padding: 40px 0 20px;
+                    }
+                    .footer-brand p {
+                        font-size: 0.875rem;
+                    }
+                }
+
+                /* Extra Small Mobile (below 320px) */
+                @media (max-width: 320px) {
+                    .container {
+                        padding: 0 12px;
+                    }
+                    .hero h1 {
+                        font-size: 1.375rem;
+                    }
+                    .hero p {
+                        font-size: 0.875rem;
+                    }
+                    .btn {
+                        padding: 8px 14px;
+                        font-size: 0.75rem;
+                    }
+                    .btn-large {
+                        padding: 12px 20px;
+                        font-size: 0.8125rem;
+                    }
+                    .stat-number {
+                        font-size: 1.5rem;
+                    }
+                }
+
+                /* Landscape Mobile */
+                @media (max-height: 500px) and (orientation: landscape) {
+                    .hero {
+                        padding: 100px 0 60px;
+                    }
+                    .hero h1 {
+                        font-size: clamp(1.5rem, 4vw, 2.5rem);
+                    }
+                    .hero p {
+                        font-size: 1rem;
+                    }
+                    .hero-illustration {
+                        max-width: 300px;
+                    }
+                    .phone-mockup {
+                        width: 180px;
+                    }
+                    .floating-card {
+                        display: none;
+                    }
+                    .stats-bar {
+                        padding: 32px 0;
+                    }
+                    .features,
+                    .how-it-works,
+                    .testimonials,
+                    .cta {
+                        padding: 60px 0;
+                    }
+                }
+
+                /* High DPI / Retina Displays */
+                @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+                    .logo-icon,
+                    .phone-logo-icon,
+                    .card-icon,
+                    .feature-icon,
+                    .step-number,
+                    .author-avatar,
+                    .shop-avatar {
+                        image-rendering: -webkit-optimize-contrast;
+                    }
+                }
+
+                /* Print Styles */
+                @media print {
+                    header,
+                    .hero-actions,
+                    .cta,
+                    .footer-bottom .social-links,
+                    .mobile-menu-btn {
+                        display: none !important;
+                    }
+                    .hero {
+                        padding: 60px 0;
+                        page-break-inside: avoid;
+                    }
+                    .hero-content {
+                        display: block;
+                    }
+                    .hero-visual {
+                        display: none;
+                    }
+                    .features,
+                    .how-it-works,
+                    .testimonials {
+                        padding: 40px 0;
+                        page-break-inside: avoid;
+                    }
+                    .feature-card,
+                    .testimonial-card,
+                    .step {
+                        break-inside: avoid;
+                        box-shadow: none;
+                        border: 1px solid #ccc;
+                    }
+                    a {
+                        text-decoration: none;
+                        color: #000;
+                    }
+                    .btn-primary {
+                        background: #000 !important;
+                        color: #fff !important;
+                        -webkit-print-color-adjust: exact;
+                        print-color-adjust: exact;
+            }
+        }
+
+        /* Reduced motion */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+
+        /* Focus visible */
+        :focus:not(:focus-visible) {
+            outline: none;
+        }
+        :focus-visible {
+            outline: 2px solid var(--accent-primary);
+            outline-offset: 2px;
+        }
+    </style>
+</head>
+<body>
+    <a href="#main" class="skip-link">Skip to main content</a>
+
+    <header id="header" role="banner">
+        <div class="container header-inner">
+            <a href="/dukaan.html" class="logo" aria-label="BuddyDukaan Home">
+                <span class="logo-icon" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 20V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 20z"></path>
+                        <path d="M3 20V8"></path>
+                        <path d="M21 20V8"></path>
+                    </svg>
+                </span>
+                BuddyDukaan
+            </a>
+
+            <nav role="navigation" aria-label="Main navigation">
+                <ul class="nav-links" id="navLinks">
+                    <li><a href="#features">Features</a></li>
+                    <li><a href="#how-it-works">How It Works</a></li>
+                    <li><a href="#testimonials">Reviews</a></li>
+                </ul>
+            </nav>
+
+            <div class="header-actions" style="display: flex; align-items: center; gap: 12px;">
+                            <a href="/dukaan/login.php" class="btn btn-secondary">Sign In</a>
+                            <a href="/dukaan/signup.php" class="btn btn-primary">Get Started Free</a>
+                <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle menu" aria-expanded="false" aria-controls="navLinks">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main id="main" role="main">
+        <!-- Hero Section -->
+        <section class="hero" aria-labelledby="hero-title">
+            <div class="container">
+                <div class="hero-content">
+                    <div class="hero-text">
+                        <span class="hero-badge">New: AI-powered inventory sync</span>
+                        <h1 id="hero-title">Your Local Shop, <span class="highlight">Online in Minutes</span></h1>
+                        <p>Join 50,000+ shopkeepers who trust BuddyDukaan to reach more customers, manage orders effortlessly, and get deliveries at the lowest rates in India.</p>
+                        <div class="hero-actions">
+                                                    <a href="/dukaan/signup.php" class="btn btn-primary btn-large">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 5v14M5 12h14"></path>
+                                </svg>
+                                Start Free - No Card Required
+                            </a>
+                            <a href="#how-it-works" class="btn btn-secondary btn-large">See How It Works</a>
+                        </div>
+                    </div>
+
+                    <div class="hero-visual" aria-hidden="true">
+                        <div class="hero-illustration">
+                            <div class="floating-card">
+                                <div class="card-icon blue">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"></circle>
+                                        <path d="M12 6v6l4 2"></path>
+                                    </svg>
+                                </div>
+                                <div class="card-content">
+                                    <h4>Auto Sync</h4>
+                                    <p>Inventory updates in real-time</p>
+                                </div>
+                            </div>
+                            <div class="floating-card">
+                                <div class="card-icon green">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                                        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                                    </svg>
+                                </div>
+                                <div class="card-content">
+                                    <h4>Fast Delivery</h4>
+                                    <p>Delivered in 30-60 mins</p>
+                                </div>
+                            </div>
+                            <div class="floating-card">
+                                <div class="card-icon orange">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+                                        <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
+                                    </svg>
+                                </div>
+                                <div class="card-content">
+                                    <h4>Lowest Rates</h4>
+                                    <p>Save up to 40% on delivery</p>
+                                </div>
+                            </div>
+                            <div class="floating-card">
+                                <div class="card-icon purple">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                        <circle cx="9" cy="7" r="4"></circle>
+                                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                                    </svg>
+                                </div>
+                                <div class="card-content">
+                                    <h4>Customer Chat</h4>
+                                    <p>Direct WhatsApp integration</p>
+                                </div>
+                            </div>
+
+                            <div class="phone-mockup" role="img" aria-label="BuddyDukaan mobile app showing shop listings">
+                                <div class="phone-screen">
+                                    <div class="phone-header">
+                                        <div class="phone-logo">
+                                            <span class="phone-logo-icon">B</span>
+                                            BuddyDukaan
+                                        </div>
+                                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <circle cx="11" cy="11" r="8"></circle>
+                                            <path d="M21 21l-4.35-4.35"></path>
+                                        </svg>
+                                    </div>
+                                    <div class="phone-content">
+                                        <div class="shop-card">
+                                            <div class="shop-info">
+                                                <div class="shop-avatar">RK</div>
+                                                <div class="shop-details">
+                                                    <h5>Ramesh Kirana Store</h5>
+                                                    <p>2.3 km away • 4.8★</p>
+                                                </div>
+                                                <span class="shop-tag">Open Now</span>
+                                            </div>
+                                        </div>
+                                        <div class="shop-card">
+                                            <div class="shop-info">
+                                                <div class="shop-avatar">SF</div>
+                                                <div class="shop-details">
+                                                    <h5>Sharma Fresh Mart</h5>
+                                                    <p>1.1 km away • 4.9★</p>
+                                                </div>
+                                                <span class="shop-tag">Open Now</span>
+                                            </div>
+                                        </div>
+                                        <div class="shop-card">
+                                            <div class="shop-info">
+                                                <div class="shop-avatar">GP</div>
+                                                <div class="shop-details">
+                                                    <h5>Gupta Pharmacy</h5>
+                                                    <p>0.8 km away • 4.7★</p>
+                                                </div>
+                                                <span class="shop-tag">Closes 10PM</span>
+                                            </div>
+                                        </div>
+                                        <div class="shop-card">
+                                            <div class="shop-info">
+                                                <div class="shop-avatar">JB</div>
+                                                <div class="shop-details">
+                                                    <h5>Jain Bakery</h5>
+                                                    <p>1.5 km away • 4.9★</p>
+                                                </div>
+                                                <span class="shop-tag">Open Now</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stats Bar -->
+        <section class="stats-bar" aria-label="Key statistics">
+            <div class="container">
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-number" data-count="50000">0</div>
+                        <div class="stat-label">Active Shopkeepers</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" data-count="2000000">0</div>
+                        <div class="stat-label">Orders Delivered</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" data-count="40">0</div>
+                        <div class="stat-label">% Delivery Savings</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number" data-count="4.8">0</div>
+                        <div class="stat-label">Average Rating</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section id="features" class="features" aria-labelledby="features-title">
+            <div class="container">
+                <div class="section-header">
+                    <span class="section-tag">Why Choose BuddyDukaan</span>
+                    <h2 id="features-title">Everything You Need to Sell Online</h2>
+                    <p>From storefront to doorstep, we handle the tech so you can focus on your business.</p>
+                </div>
+
+                <div class="features-grid">
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                <path d="M3 9h18"></path>
+                                <path d="M9 21V9"></path>
+                            </svg>
+                        </div>
+                        <h3>Zero-Code Storefront</h3>
+                        <p>Launch your online shop in 5 minutes. No technical skills needed. Just add products, set prices, and you're live.</p>
+                    </article>
+
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                                <path d="M3.27 6.96L12 12.01l8.73-5.05"></path>
+                                <path d="M12 22.08V12"></path>
+                            </svg>
+                        </div>
+                        <h3>Smart Inventory Sync</h3>
+                        <p>Auto-sync stock across online and offline. Get low-stock alerts, bulk import via Excel, and barcode scanning.</p>
+                    </article>
+
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <path d="M12 6v6l4 2"></path>
+                            </svg>
+                        </div>
+                        <h3>30-Min Delivery Network</h3>
+                        <p>Partner with 500+ local delivery riders. Real-time tracking, COD support, and automated rider assignment.</p>
+                    </article>
+
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                            </svg>
+                        </div>
+                        <h3>WhatsApp & SMS Orders</h3>
+                        <p>Customers order via WhatsApp, SMS, or your store link. All orders appear in one dashboard instantly.</p>
+                    </article>
+
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="20" x2="12" y2="10"></line>
+                                <line x1="18" y1="20" x2="18" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="16"></line>
+                            </svg>
+                        </div>
+                        <h3>Analytics That Matter</h3>
+                        <p>Daily sales, peak hours, best sellers, customer retention. Simple charts, actionable insights, no noise.</p>
+                    </article>
+
+                    <article class="feature-card">
+                        <div class="feature-icon">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            </svg>
+                        </div>
+                        <h3>Secure Payments</h3>
+                        <p>UPI, cards, wallets, COD. Instant settlements to your bank. PCI-DSS compliant, zero setup fees.</p>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- How It Works -->
+        <section id="how-it-works" class="how-it-works" aria-labelledby="how-title">
+            <div class="container">
+                <div class="section-header">
+                    <span class="section-tag">Simple 3-Step Process</span>
+                    <h2 id="how-title">Go Online in 3 Easy Steps</h2>
+                    <p>No paperwork, no technical hassle. Start selling online today.</p>
+                </div>
+
+                <div class="steps-grid">
+                    <div class="step active">
+                        <div class="step-number" aria-hidden="true">1</div>
+                        <h3>Create Your Store</h3>
+                        <p>Enter your shop name, category, and location. Add products with photos and prices using our simple catalog builder.</p>
+                    </div>
+                    <div class="step">
+                        <div class="step-number" aria-hidden="true">2</div>
+                        <h3>Share Your Link</h3>
+                        <p>Get your unique store link. Share on WhatsApp, Instagram, Google Maps, or print QR codes for your physical shop.</p>
+                    </div>
+                    <div class="step">
+                        <div class="step-number" aria-hidden="true">3</div>
+                        <h3>Start Delivering</h3>
+                        <p>Receive orders on your phone. Our delivery partners pick up and deliver. You get paid daily to your bank account.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Testimonials -->
+        <section id="testimonials" class="testimonials" aria-labelledby="testimonials-title">
+            <div class="container">
+                <div class="section-header">
+                    <span class="section-tag">Trusted by Local Heroes</span>
+                    <h2 id="testimonials-title">What Shopkeepers Say</h2>
+                    <p>Real stories from real shop owners who grew their business with BuddyDukaan.</p>
+                </div>
+
+                <div class="testimonials-grid">
+                    <article class="testimonial-card">
+                        <div class="stars" aria-label="5 out of 5 stars">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                        </div>
+                        <p class="testimonial-text">"BuddyDukaan changed everything for my kirana store. I get 40+ online orders daily now. The delivery cost is half of what I used to pay. Setup took 10 minutes."</p>
+                        <div class="testimonial-author">
+                            <div class="author-avatar">RK</div>
+                            <div class="author-info">
+                                <h5>Ramesh Kumar</h5>
+                                <p>Ramesh Kirana Store • Delhi</p>
+                            </div>
+                        </div>
+                    </article>
+
+                    <article class="testimonial-card">
+                        <div class="stars" aria-label="5 out of 5 stars">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                        </div>
+                        <p class="testimonial-text">"The WhatsApp ordering is a game-changer. My regular customers just message me their list. I don't even open the app most days - orders just appear. Highly recommended!"</p>
+                        <div class="testimonial-author">
+                            <div class="author-avatar">SP</div>
+                            <div class="author-info">
+                                <h5>Sunita Patel</h5>
+                                <p>Patel Fresh Vegetables • Mumbai</p>
+                            </div>
+                        </div>
+                    </article>
+
+                    <article class="testimonial-card">
+                        <div class="stars" aria-label="5 out of 5 stars">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></svg>
+                        </div>
+                        <p class="testimonial-text">"As a pharmacy, we needed reliable delivery for medicines. BuddyDukaan's rider network is fantastic - 95% on-time delivery. The daily settlement helps our cash flow immensely."</p>
+                        <div class="testimonial-author">
+                            <div class="author-avatar">AG</div>
+                            <div class="author-info">
+                                <h5>Amit Gupta</h5>
+                                <p>Gupta Pharmacy • Bangalore</p>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- CTA Section -->
+        <section class="cta" aria-labelledby="cta-title">
+            <div class="container">
+                <div class="cta-content">
+                    <h2 id="cta-title">Ready to Take Your Shop Online?</h2>
+                    <p>Join 50,000+ shopkeepers growing their business with BuddyDukaan. Free to start, cancel anytime.</p>
+                    <div class="hero-actions" style="justify-content: center;">
+                                            <a href="/dukaan/signup.php" class="btn btn-primary btn-large">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14"></path>
+                            </svg>
+                            Create My Free Store
+                        </a>
+                        <a href="mailto:support@buddydukaan.com?subject=Sales%20Inquiry" class="btn btn-secondary btn-large">Talk to Sales</a>
+                    </div>
+                    <p style="margin-top: 24px; font-size: 0.875rem; color: rgba(255,255,255,0.7);">No credit card • 14-day free trial • Cancel anytime</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer role="contentinfo">
+        <div class="container">
+            <div class="footer-grid">
+                <div class="footer-brand">
+                    <a href="/dukaan.html" class="logo" aria-label="BuddyDukaan Home">
+                        <span class="logo-icon" aria-hidden="true">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 20V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 20z"></path>
+                                <path d="M3 20V8"></path>
+                                <path d="M21 20V8"></path>
+                            </svg>
+                        </span>
+                        BuddyDukaan
+                    </a>
+                    <p>Empowering local shopkeepers to thrive in the digital economy. Simple tools, fair prices, real results.</p>
+                </div>
+
+                <nav class="footer-column" aria-label="Product">
+                    <h4>Product</h4>
+                    <ul class="footer-links">
+                        <li><a href="#features">Features</a></li>
+                        <li><a href="#how-it-works">How It Works</a></li>
+                        <li><a href="#testimonials">Customer Reviews</a></li>
+                        <li><a href="/dukaan/signup.php">Create Your Store</a></li>
+                    </ul>
+                </nav>
+
+                <nav class="footer-column" aria-label="Account">
+                    <h4>Account</h4>
+                    <ul class="footer-links">
+                        <li><a href="/dukaan/login.php">Sign In</a></li>
+                        <li><a href="/dukaan/signup.php">Create an Account</a></li>
+                        <li><a href="/dukaan/forgot-password.php">Forgot Password?</a></li>
+                        <li><a href="mailto:support@buddydukaan.com">Contact Support</a></li>
+                    </ul>
+                </nav>
+
+                <nav class="footer-column" aria-label="Support">
+                    <h4>Support</h4>
+                    <ul class="footer-links">
+                        <li><a href="mailto:support@buddydukaan.com">Email Support</a></li>
+                        <li><a href="/dukaan/login.php">Manage Your Store</a></li>
+                    </ul>
+                </nav>
+            </div>
+
+            <div class="footer-bottom">
+                <p>&copy; 2025 BuddyDukaan. All rights reserved.</p>
+                <div class="social-links">
+                    <a href="mailto:support@buddydukaan.com" aria-label="Email BuddyDukaan Support">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // Theme System - Random theme on each load
+        (function() {
+            const themes = ['ocean', 'sunset', 'forest', 'violet', 'rose', 'amber', 'cyan', 'indigo'];
+            const savedTheme = sessionStorage.getItem('buddydukaan-theme');
+            
+            // Pick random theme, but avoid same as last session
+            let theme;
+            if (savedTheme) {
+                const availableThemes = themes.filter(t => t !== savedTheme);
+                theme = availableThemes[Math.floor(Math.random() * availableThemes.length)];
+            } else {
+                theme = themes[Math.floor(Math.random() * themes.length)];
+            }
+            
+            document.documentElement.setAttribute('data-theme', theme);
+            sessionStorage.setItem('buddydukaan-theme', theme);
+        })();
+
+        // Counter Animation for Stats
+        function animateCounters() {
+            const counters = document.querySelectorAll('.stat-number[data-count]');
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const counter = entry.target;
+                        const target = parseInt(counter.dataset.count);
+                        const duration = 2000;
+                        const step = target / (duration / 16);
+                        let current = 0;
+                        
+                        const updateCounter = () => {
+                            current += step;
+                            if (current < target) {
+                                counter.textContent = Math.floor(current).toLocaleString();
+                                requestAnimationFrame(updateCounter);
+                            } else {
+                                counter.textContent = target.toLocaleString();
+                            }
+                        };
+                        updateCounter();
+                        observer.unobserve(counter);
+                    }
+                });
+            }, { threshold: 0.5 });
+            
+            counters.forEach(counter => observer.observe(counter));
+        }
+
+        // Header Scroll Effect
+        function handleHeaderScroll() {
+            const header = document.getElementById('header');
+            if (window.scrollY > 20) {
+                header.classList.add('scrolled');
+            } else {
+                header.classList.remove('scrolled');
+            }
+        }
+
+        // Mobile Menu Toggle
+        function initMobileMenu() {
+            const btn = document.getElementById('mobileMenuBtn');
+            const nav = document.getElementById('navLinks');
+            
+            btn.addEventListener('click', () => {
+                const isOpen = nav.classList.toggle('open');
+                btn.setAttribute('aria-expanded', isOpen);
+                btn.innerHTML = isOpen 
+                    ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+                    : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
+            });
+
+            // Close menu on link click
+            nav.querySelectorAll('a').forEach(link => {
+                link.addEventListener('click', () => {
+                    nav.classList.remove('open');
+                    btn.setAttribute('aria-expanded', 'false');
+                    btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
+                });
+            });
+        }
+
+        // Smooth Scroll for Anchor Links
+        function initSmoothScroll() {
+            document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+                anchor.addEventListener('click', function(e) {
+                    const targetId = this.getAttribute('href');
+                    if (targetId === '#') return;
+                    
+                    const target = document.querySelector(targetId);
+                    if (target) {
+                        e.preventDefault();
+                        const headerOffset = 72;
+                        const elementPosition = target.getBoundingClientRect().top;
+                        const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+                        
+                        window.scrollTo({
+                            top: offsetPosition,
+                            behavior: 'smooth'
+                        });
+                    }
+                });
+            });
+        }
+
+        // Intersection Observer for Scroll Animations
+        function initScrollAnimations() {
+            const animatedElements = document.querySelectorAll('.feature-card, .testimonial-card, .step, .stat-item');
+            
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.style.animationPlayState = 'running';
+                        observer.unobserve(entry.target);
+                    }
+                });
+            }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+            
+            animatedElements.forEach(el => {
+                el.style.animationPlayState = 'paused';
+                observer.observe(el);
+            });
+        }
+
+        // Parallax Effect for Hero
+        function initParallax() {
+            const hero = document.querySelector('.hero');
+            const illustration = document.querySelector('.hero-illustration');
+            
+            if (!hero || !illustration) return;
+            
+            window.addEventListener('scroll', () => {
+                const scrolled = window.pageYOffset;
+                const rate = scrolled * -0.3;
+                if (scrolled < hero.offsetHeight) {
+                    illustration.style.transform = `translateY(${rate}px)`;
+                }
+            }, { passive: true });
+        }
+
+        // Initialize everything when DOM is ready
+        document.addEventListener('DOMContentLoaded', () => {
+            animateCounters();
+            initMobileMenu();
+            initSmoothScroll();
+            initScrollAnimations();
+            initParallax();
+            
+            window.addEventListener('scroll', handleHeaderScroll, { passive: true });
+        });
+
+        // Performance: Debounce scroll handlers
+        function debounce(func, wait) {
+            let timeout;
+            return function(...args) {
+                clearTimeout(timeout);
+                timeout = setTimeout(() => func.apply(this, args), wait);
+            };
+        }
+
+        // Apply debounce to scroll handlers
+        window.addEventListener('scroll', debounce(handleHeaderScroll, 10), { passive: true });
+    </script>
+</body>
+</html>

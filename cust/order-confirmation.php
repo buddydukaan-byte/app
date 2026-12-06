@@ -1,0 +1,126 @@
+<?php
+session_start();
+
+require_once __DIR__ . '/../src/Database.php';
+
+if (empty($_SESSION['customer_id'])) {
+    header('Location: /cust/sign_in.php');
+    exit;
+}
+
+function customerOrderConfirmationEscape(string $value): string
+{
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+$order = null;
+$items = [];
+$pageError = '';
+$orderReference = isset($_GET['reference']) && is_string($_GET['reference'])
+    ? trim($_GET['reference'])
+    : '';
+
+if ($orderReference !== '' && strlen($orderReference) <= 100) {
+    try {
+        $pdo = Database::getConnection();
+        $statement = $pdo->prepare(
+            'SELECT orders.order_reference, orders.delivery_address, orders.subtotal,
+                    orders.delivery_fee, orders.platform_fee, orders.total,
+                    orders.payment_status, orders.created_at,
+                    person.full_name AS delivery_person_name
+             FROM customer_orders AS orders
+             JOIN delivery_persons AS person ON person.id = orders.delivery_person_id
+             WHERE orders.order_reference = ? AND orders.customer_id = ?'
+        );
+        $statement->execute([$orderReference, (int)$_SESSION['customer_id']]);
+        $order = $statement->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        if ($order) {
+            $itemStatement = $pdo->prepare(
+                'SELECT product_name, shop_name, product_type, unit,
+                        quantity, unit_price, line_total
+                 FROM customer_order_items
+                 WHERE order_id = (
+                     SELECT id FROM customer_orders WHERE order_reference = ?
+                 )
+                 ORDER BY id'
+            );
+            $itemStatement->execute([$orderReference]);
+            $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
+        }
+    } catch (Throwable $exception) {
+        error_log('Customer order confirmation could not be loaded: ' . $exception->getMessage());
+        http_response_code(503);
+        $pageError = 'Your order details could not be loaded right now. Please try again later.';
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order status | BuddyDukaan</title>
+    <style>
+        :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f6f8f5; }
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 32px 16px; }
+        main { max-width: 720px; margin: 0 auto; padding: 28px; background: #fff; border: 1px solid #e1e9e2; border-radius: 16px; box-shadow: 0 8px 26px rgba(22, 50, 31, .06); }
+        h1 { margin-top: 0; }
+        .notice { padding: 14px; border-radius: 10px; background: #eaf5ed; color: #17613a; line-height: 1.5; }
+        .warning { background: #fff6e8; color: #73521c; }
+        .muted { color: #647168; line-height: 1.5; }
+        .items { border-top: 1px solid #e8eee9; margin: 20px 0; }
+        .item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid #e8eee9; }
+        .item span { display: block; margin-top: 4px; color: #647168; font-size: .9rem; }
+        .totals { display: grid; gap: 8px; margin: 20px 0; }
+        .total { display: flex; justify-content: space-between; gap: 16px; }
+        .total.grand { padding-top: 10px; border-top: 1px solid #e8eee9; font-size: 1.1rem; font-weight: 750; }
+        .button { display: inline-flex; margin-top: 8px; padding: 11px 16px; border-radius: 9px; background: #187a45; color: #fff; font-weight: 700; text-decoration: none; }
+        @media (max-width: 520px) { main { padding: 20px; } .item { flex-direction: column; gap: 6px; } }
+    </style>
+</head>
+<body>
+<main>
+    <?php if ($pageError !== ''): ?>
+        <h1>Order status</h1>
+        <p class="notice warning"><?= customerOrderConfirmationEscape($pageError) ?></p>
+    <?php elseif (!$order): ?>
+        <h1>Order not found</h1>
+        <p class="muted">We couldn’t find that order for your account.</p>
+    <?php else: ?>
+        <h1>Order placed</h1>
+        <p class="notice">
+            Order <strong><?= customerOrderConfirmationEscape($order['order_reference']) ?></strong>
+            has been assigned to a delivery partner.
+        </p>
+        <p class="notice warning">
+            No payment was collected. Payment is marked as not started and can be connected later.
+        </p>
+        <h2>Delivery destination</h2>
+        <p class="muted"><?= customerOrderConfirmationEscape($order['delivery_address']) ?></p>
+        <p class="muted">Delivery partner: <?= customerOrderConfirmationEscape($order['delivery_person_name']) ?></p>
+
+        <div class="items">
+            <?php foreach ($items as $item): ?>
+                <div class="item">
+                    <div>
+                        <strong><?= customerOrderConfirmationEscape($item['product_name']) ?></strong>
+                        <span><?= customerOrderConfirmationEscape($item['shop_name']) ?> · <?= (int)$item['quantity'] ?> × ₹<?= number_format((float)$item['unit_price'], 2) ?></span>
+                    </div>
+                    <strong>₹<?= number_format((float)$item['line_total'], 2) ?></strong>
+                </div>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="totals">
+            <div class="total"><span>Products</span><span>₹<?= number_format((float)$order['subtotal'], 2) ?></span></div>
+            <div class="total"><span>Delivery</span><span>₹<?= number_format((float)$order['delivery_fee'], 2) ?></span></div>
+            <div class="total"><span>Handling / platform fee</span><span>₹<?= number_format((float)$order['platform_fee'], 2) ?></span></div>
+            <div class="total grand"><span>Order total</span><span>₹<?= number_format((float)$order['total'], 2) ?></span></div>
+        </div>
+    <?php endif; ?>
+    <a class="button" href="/category.php">Continue shopping</a>
+</main>
+</body>
+</html>

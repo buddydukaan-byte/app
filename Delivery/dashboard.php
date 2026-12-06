@@ -1,0 +1,210 @@
+<?php
+require_once __DIR__ . '/../src/DeliveryAuth.php';
+require_once __DIR__ . '/_layout.php';
+require_once __DIR__ . '/../Maps/TrackingService.php';
+
+DeliveryAuth::startSession();
+$auth = new DeliveryAuth();
+$person = $auth->currentUser();
+if (!$person) {
+    header('Location: index.php');
+    exit;
+}
+
+$dashboardData = null;
+$dashboardError = '';
+try {
+    $dashboardData = (new TrackingService())->dashboardDataForDriver((int)$person['id']);
+} catch (Throwable $exception) {
+    error_log('Delivery dashboard data could not be loaded: ' . $exception->getMessage());
+    http_response_code(503);
+    $dashboardError = 'Your delivery information could not be loaded. Please try again later.';
+}
+
+deliveryPortalStart('Dashboard', $auth, $person);
+?>
+<style>
+    .dashboard { max-width: 1040px; margin: 34px auto; padding: 0 18px; }
+    .dashboard-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+    .dashboard-heading h1 { margin-bottom: 6px; }
+    .dashboard-heading p { margin: 0; }
+    .eyebrow { margin: 0 0 7px !important; color: #647168; font-size: .75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .summary-card { padding: 18px; background: #fff; border: 1px solid #e1e9e2; border-radius: 14px; box-shadow: 0 8px 26px rgba(22, 50, 31, .05); }
+    .summary-card span { display: block; color: #647168; font-size: .9rem; }
+    .summary-card strong { display: block; margin-top: 5px; font-size: 1.65rem; }
+    .assignment-list { display: grid; gap: 14px; }
+    .assignment-card { padding: 20px; border: 1px solid #e1e9e2; border-radius: 12px; }
+    .assignment-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .assignment-heading h3 { margin: 0 0 5px; font-size: 1.05rem; }
+    .assignment-heading p { margin: 0; font-size: .88rem; }
+    .status-chip { display: inline-flex; padding: 6px 10px; border-radius: 999px; background: #eaf5ed; color: #17613a; font-size: .78rem; font-weight: 750; white-space: nowrap; }
+    .assignment-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+    .assignment-details strong { display: block; margin-bottom: 4px; font-size: .84rem; }
+    .assignment-details span { color: #647168; font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .pickup-list { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+    .pickup-list li { display: flex; align-items: flex-start; gap: 9px; color: #46564b; font-size: .88rem; line-height: 1.45; }
+    .pickup-state { flex: 0 0 auto; min-width: 84px; color: #647168; font-size: .78rem; font-weight: 700; }
+    .delivery-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
+    .delivery-progress li { padding-top: 9px; border-top: 3px solid #e1e9e2; color: #647168; font-size: .75rem; }
+    .delivery-progress li.is-complete, .delivery-progress li.is-current { border-color: #187a45; color: #17613a; font-weight: 750; }
+    .history-list { display: grid; gap: 0; }
+    .history-item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid #e8eee9; }
+    .history-item:last-child { border-bottom: 0; }
+    .history-item strong, .history-item span { display: block; }
+    .history-item span { margin-top: 4px; color: #647168; font-size: .86rem; line-height: 1.4; }
+    .history-date { flex: 0 0 auto; text-align: right; }
+    .empty-state { padding: 18px; border: 1px dashed #cbd8cd; border-radius: 12px; color: #647168; }
+    .empty-state p { margin: 0; }
+    .dashboard .notice.error { margin: 0 0 18px; }
+    @media (max-width: 640px) {
+        .dashboard { margin-top: 22px; }
+        .dashboard-heading { align-items: flex-start; flex-direction: column; }
+        .summary-grid { gap: 10px; }
+        .summary-card { padding: 15px; }
+        .assignment-details { grid-template-columns: 1fr; gap: 11px; }
+        .assignment-heading { flex-direction: column; }
+        .delivery-progress { gap: 5px; }
+        .delivery-progress li { font-size: .68rem; }
+        .history-item { flex-direction: column; gap: 5px; }
+        .history-date { text-align: left; }
+    }
+</style>
+<main class="dashboard">
+        <header class="dashboard-heading">
+            <div>
+                <p class="eyebrow">Delivery partner dashboard</p>
+                <h1>Welcome, <?= DeliveryAuth::escape($person['full_name']) ?></h1>
+                <p>Active delivery account</p>
+                <p class="muted"><?= DeliveryAuth::escape($person['email']) ?> | <?= DeliveryAuth::escape($person['phone']) ?></p>
+            </div>
+            <a class="button" href="tracking.php">Open delivery map</a>
+        </header>
+
+        <?php if ($dashboardError !== ''): ?>
+            <section class="card" role="alert">
+                <div class="notice error"><?= DeliveryAuth::escape($dashboardError) ?></div>
+                <a class="button secondary" href="dashboard.php">Try again</a>
+            </section>
+        <?php else: ?>
+            <section class="summary-grid" aria-label="Delivery summary">
+                <div class="summary-card">
+                    <span>Active assignments</span>
+                    <strong><?= (int)$dashboardData['active_count'] ?></strong>
+                </div>
+                <div class="summary-card">
+                    <span>Completed today</span>
+                    <strong><?= (int)$dashboardData['completed_today'] ?></strong>
+                </div>
+            </section>
+
+            <section class="card" aria-labelledby="activeAssignmentsHeading">
+                <h2 id="activeAssignmentsHeading">Active assignments</h2>
+                <?php if ($dashboardData['active_assignments'] === []): ?>
+                    <div class="empty-state">
+                        <p>You have no active deliveries right now. New assignments will appear here.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="assignment-list">
+                        <?php foreach ($dashboardData['active_assignments'] as $assignment): ?>
+                            <?php
+                            $statusLabels = [
+                                'assigned' => 'Pickup in progress',
+                                'picked_up' => 'Picked up',
+                                'in_transit' => 'On the way',
+                            ];
+                            $statusSteps = [
+                                'assigned' => 0,
+                                'picked_up' => 1,
+                                'in_transit' => 2,
+                                'delivered' => 3,
+                            ];
+                            $currentStep = $statusSteps[$assignment['status']] ?? 0;
+                            $stops = $assignment['stops'] ?? [];
+                            $completedStops = count(array_filter(
+                                $stops,
+                                static function (array $stop): bool {
+                                    return $stop['status'] === 'completed';
+                                }
+                            ));
+                            $nextPickupId = null;
+                            foreach ($stops as $stop) {
+                                if ($stop['status'] === 'pending') {
+                                    $nextPickupId = (int)$stop['id'];
+                                    break;
+                                }
+                            }
+                            $assignedTimestamp = strtotime((string)$assignment['assigned_at']);
+                            ?>
+                            <article class="assignment-card">
+                                <div class="assignment-heading">
+                                    <div>
+                                        <h3>Order <?= DeliveryAuth::escape($assignment['order_reference']) ?></h3>
+                                        <p>Assigned <?= $assignedTimestamp === false ? 'recently' : DeliveryAuth::escape(date('M j, Y, g:i A', $assignedTimestamp)) ?></p>
+                                    </div>
+                                    <span class="status-chip"><?= DeliveryAuth::escape($statusLabels[$assignment['status']] ?? $assignment['status']) ?></span>
+                                </div>
+
+                                <ol class="delivery-progress" aria-label="Delivery progress">
+                                    <?php foreach (['Assigned', 'Picked up', 'In transit', 'Delivered'] as $step => $label): ?>
+                                        <?php $stepClass = $step < $currentStep ? 'is-complete' : ($step === $currentStep ? 'is-current' : ''); ?>
+                                        <li class="<?= $stepClass ?>"><?= DeliveryAuth::escape($label) ?></li>
+                                    <?php endforeach; ?>
+                                </ol>
+
+                                <div class="assignment-details">
+                                    <div>
+                                        <strong>Pickup stops</strong>
+                                        <span><?= $completedStops ?> of <?= count($stops) ?> completed</span>
+                                    </div>
+                                    <div>
+                                        <strong>Delivery destination</strong>
+                                        <span><?= DeliveryAuth::escape($assignment['delivery_address']) ?></span>
+                                    </div>
+                                </div>
+
+                                <?php if ($stops !== []): ?>
+                                    <ul class="pickup-list" aria-label="Pickup stop progress">
+                                        <?php foreach ($stops as $stop): ?>
+                                            <li>
+                                                <span class="pickup-state"><?= $stop['status'] === 'completed' ? 'Completed' : ((int)$stop['id'] === $nextPickupId ? 'Next pickup' : 'Upcoming') ?></span>
+                                                <span><?= DeliveryAuth::escape($stop['store_name']) ?> — <?= DeliveryAuth::escape($stop['store_address']) ?></span>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                <?php endif; ?>
+
+                                <a class="button" href="tracking.php">Continue delivery</a>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </section>
+
+            <section class="card" aria-labelledby="recentDeliveriesHeading">
+                <h2 id="recentDeliveriesHeading">Recently completed</h2>
+                <?php if ($dashboardData['recent_completed'] === []): ?>
+                    <div class="empty-state">
+                        <p>Completed deliveries will appear here after your first delivery.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="history-list">
+                        <?php foreach ($dashboardData['recent_completed'] as $delivery): ?>
+                            <?php $deliveredTimestamp = strtotime((string)$delivery['delivered_at']); ?>
+                            <div class="history-item">
+                                <div>
+                                    <strong>Order <?= DeliveryAuth::escape($delivery['order_reference']) ?></strong>
+                                    <span><?= DeliveryAuth::escape($delivery['delivery_address']) ?></span>
+                                </div>
+                                <div class="history-date">
+                                    <strong>Delivered</strong>
+                                    <span><?= $deliveredTimestamp === false ? 'Date unavailable' : DeliveryAuth::escape(date('M j, Y, g:i A', $deliveredTimestamp)) ?></span>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+</main>
+<?php deliveryPortalEnd(); ?>

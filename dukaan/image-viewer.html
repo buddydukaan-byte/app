@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Drive Image Viewer</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            color: #333;
+            font-size: 1.5rem;
+        }
+
+        .frame-container {
+            position: relative;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            /* Initial small frame size - you can resize this */
+            width: 400px;
+            height: 300px;
+            resize: both;
+            min-width: 200px;
+            min-height: 150px;
+        }
+
+        .frame-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* Keeps aspect ratio, shows full image */
+            background-color: #fafafa;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            background-color: #007bff;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        button:active {
+            background-color: #004085;
+        }
+
+        .info {
+            margin-top: 10px;
+            color: #666;
+            font-size: 13px;
+            text-align: center;
+        }
+
+        /* Preserve aspect ratio button */
+        .aspect-ratio-toggle {
+            background-color: #28a745;
+        }
+
+        .aspect-ratio-toggle:hover {
+            background-color: #218838;
+        }
+
+        .aspect-ratio-toggle.active {
+            background-color: #1e7e34;
+        }
+    </style>
+</head>
+<body>
+    <h1>Google Drive Image Viewer</h1>
+    
+        <div class="input-section" style="width:100%;max-width:600px;margin-bottom:20px;">
+            <label for="driveLink" style="display:block;margin-bottom:8px;font-weight:500;color:#333;">Paste Google Drive Image Link:</label>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <input type="text" id="driveLink" placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing" 
+                       style="flex:1;min-width:300px;padding:10px 12px;border:1px solid #ddd;border-radius:4px;font-size:14px;"
+                       onpaste="setTimeout(() => loadImageFromLink(), 100)"
+                       onkeydown="if(event.key==='Enter') loadImageFromLink()">
+                <button onclick="loadImageFromLink()" style="padding:10px 20px;white-space:nowrap;">Load Image</button>
+            </div>
+            <p style="margin-top:8px;font-size:12px;color:#666;">Supports: <code>drive.google.com/file/d/ID/view</code>, <code>drive.google.com/open?id=ID</code>, <code>drive.google.com/uc?id=ID</code></p>
+        </div>
+    
+    <div class="frame-container" id="frameContainer">
+        <!-- Direct Google Drive image URL: https://drive.google.com/uc?export=view&id=FILE_ID -->
+        <img id="driveImage" 
+                     src="https://drive.usercontent.google.com/download?id=1LiMxBcFN7ksXqzzQRp-pDwvrwGmNjVWg&export=view&authuser=0" 
+             alt="Google Drive Image"
+                     crossorigin="anonymous"
+                     referrerpolicy="no-referrer"
+             onerror="handleImageError()">
+    </div>
+
+    <div class="controls">
+        <button id="fitBtn" onclick="fitToFrame()">Fit to Frame</button>
+        <button id="fillBtn" onclick="fillFrame()">Fill Frame</button>
+        <button id="originalBtn" onclick="showOriginal()">Original Size</button>
+        <button id="aspectBtn" class="aspect-ratio-toggle active" onclick="toggleAspectRatio()">Keep Aspect Ratio: ON</button>
+        <button onclick="resetFrame()">Reset Frame Size</button>
+    </div>
+
+    <div class="info">
+        Drag the bottom-right corner of the frame to resize. The image will adjust based on the selected mode.
+    </div>
+
+    <script>
+        const frame = document.getElementById('frameContainer');
+        const img = document.getElementById('driveImage');
+        const aspectBtn = document.getElementById('aspectBtn');
+                const driveLinkInput = document.getElementById('driveLink');
+        let keepAspectRatio = true;
+
+                // Extract file ID from various Google Drive URL formats
+                function extractFileId(url) {
+                    const patterns = [
+                        /\/file\/d\/([a-zA-Z0-9_-]+)/,           // drive.google.com/file/d/ID/view
+                        /[?&]id=([a-zA-Z0-9_-]+)/,               // drive.google.com/open?id=ID or uc?id=ID
+                        /\/d\/([a-zA-Z0-9_-]+)/,                 // drive.google.com/d/ID
+                        /^([a-zA-Z0-9_-]{25,})$/                 // Just the ID itself
+                    ];
+                    for (const pattern of patterns) {
+                        const match = url.match(pattern);
+                        if (match) return match[1];
+                    }
+                    return null;
+                }
+
+                function loadImageFromLink() {
+                    const url = driveLinkInput.value.trim();
+                    if (!url) return alert('Please paste a Google Drive link');
+            
+                    const fileId = extractFileId(url);
+                    if (!fileId) return alert('Could not extract file ID from the link. Make sure it\'s a valid Google Drive file link.');
+            
+                    // Update image source with the new file ID
+                    img.dataset.triedAlternative = 'false';
+                    img.dataset.triedThumbnail = 'false';
+                    img.style.display = 'block';
+                    frame.innerHTML = ''; // Clear any error message
+                    frame.appendChild(img);
+            
+                    // Try multiple URL formats in order of reliability
+                    tryImageUrl(fileId, 0);
+                }
+
+                function tryImageUrl(fileId, attempt) {
+                    const urls = [
+                        // Format 1: Thumbnail API (often works for public images)
+                        `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`,
+                        // Format 2: Direct download (may work if public)
+                        `https://drive.usercontent.google.com/download?id=${fileId}&export=view&authuser=0`,
+                        // Format 3: lh3.googleusercontent.com (Google's image CDN)
+                        `https://lh3.googleusercontent.com/d/${fileId}`,
+                        // Format 4: Export view
+                        `https://drive.google.com/uc?export=view&id=${fileId}`,
+                        // Format 5: Thumbnail with different size
+                        `https://drive.google.com/thumbnail?id=${fileId}&sz=w2000`
+                    ];
+            
+                    if (attempt >= urls.length) {
+                        handleImageError();
+                        return;
+                    }
+            
+                    img.src = urls[attempt];
+                    img.dataset.currentAttempt = attempt;
+                }
+
+        function handleImageError() {
+                    const attempt = parseInt(img.dataset.currentAttempt || '0');
+                    const fileId = extractFileId(driveLinkInput.value.trim());
+            
+                    // Try next URL format
+                    if (attempt < 4 && fileId) {
+                        tryImageUrl(fileId, attempt + 1);
+                        return;
+                    }
+            
+                    // All attempts failed
+            img.style.display = 'none';
+                    frame.innerHTML = '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#dc3545;font-size:14px;text-align:center;padding:20px;gap:10px;">' +
+                        '<div>Failed to load image.</div>' +
+                        '<div style="font-size:12px;color:#666;">Make sure the Google Drive file is shared as "Anyone with the link can view"</div>' +
+                        '<button onclick="openInNewTab()" style="margin-top:10px;padding:8px 16px;background:#007bff;color:white;border:none;border-radius:4px;cursor:pointer;">Open in New Tab</button>' +
+                        '</div>';
+                }
+
+                function openInNewTab() {
+                    const url = driveLinkInput.value.trim();
+                    if (url) window.open(url, '_blank');
+        }
+
+        function fitToFrame() {
+            img.style.objectFit = keepAspectRatio ? 'contain' : 'fill';
+        }
+
+        function fillFrame() {
+            img.style.objectFit = keepAspectRatio ? 'cover' : 'fill';
+        }
+
+        function showOriginal() {
+            img.style.objectFit = 'none';
+            img.style.width = 'auto';
+            img.style.height = 'auto';
+        }
+
+        function toggleAspectRatio() {
+            keepAspectRatio = !keepAspectRatio;
+            aspectBtn.textContent = `Keep Aspect Ratio: ${keepAspectRatio ? 'ON' : 'OFF'}`;
+            aspectBtn.classList.toggle('active', keepAspectRatio);
+            
+            // Re-apply current fit mode
+            if (img.style.objectFit === 'contain' || img.style.objectFit === 'cover') {
+                fitToFrame();
+            }
+        }
+
+        function resetFrame() {
+            frame.style.width = '400px';
+            frame.style.height = '300px';
+                    driveLinkInput.value = '';
+                    // Clear image
+                    img.style.display = 'none';
+                    frame.innerHTML = '';
+                    frame.appendChild(img);
+            fitToFrame();
+        }
+
+        // Initialize
+        fitToFrame();
+                // No default link - user must paste their own
+    </script>
+</body>
+</html>
