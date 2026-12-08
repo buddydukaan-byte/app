@@ -1,21 +1,72 @@
 <?php
 
-session_start();
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store, private');
-header('X-Content-Type-Options: nosniff');
-
-require_once __DIR__ . '/../src/Database.php';
-require_once __DIR__ . '/../src/OrderOptimization.php';
-require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
-require_once __DIR__ . '/../src/CartOrderQuote.php';
+ob_start();
 
 function cartPreviewRespond(int $status, array $response): void
 {
+    if (ob_get_level() > 0) {
+        ob_clean();
+    }
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+    }
     http_response_code($status);
     echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
+
+set_error_handler(
+    static function (int $severity, string $message, string $file, int $line): bool {
+        if (!(error_reporting() & $severity)) {
+            return false;
+        }
+        if (in_array($severity, [E_DEPRECATED, E_USER_DEPRECATED], true)) {
+            error_log('Cart optimization preview PHP deprecation: ' . $message);
+            return true;
+        }
+        if (!in_array(
+            $severity,
+            [E_WARNING, E_USER_WARNING, E_NOTICE, E_USER_NOTICE, E_RECOVERABLE_ERROR],
+            true
+        )) {
+            return false;
+        }
+        throw new ErrorException($message, 0, $severity, $file, $line);
+    }
+);
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+    $fatalTypes = [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR];
+    if ($error === null || !in_array($error['type'], $fatalTypes, true)) {
+        return;
+    }
+
+    error_log(
+        'Cart optimization preview fatal error at '
+        . ($error['file'] ?? 'unknown file') . ':' . ($error['line'] ?? 'unknown line')
+        . ': ' . $error['message']
+    );
+    if (ob_get_level() > 0) {
+        ob_clean();
+    }
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+    }
+    http_response_code(500);
+    echo json_encode([
+        'success' => false,
+        'message' => 'The delivery plan could not be calculated because of a server error. Check the Render application logs.',
+    ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+});
+
+session_start();
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, private');
+header('X-Content-Type-Options: nosniff');
 
 function cartPreviewValidCoordinate($value, float $minimum, float $maximum): bool
 {
@@ -43,6 +94,23 @@ try {
 }
 if (!is_array($input)) {
     cartPreviewRespond(400, ['success' => false, 'message' => 'The cart refresh request is invalid.']);
+}
+
+try {
+    require_once __DIR__ . '/../src/Database.php';
+    require_once __DIR__ . '/../src/OrderOptimization.php';
+    require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
+    require_once __DIR__ . '/../src/CartOrderQuote.php';
+} catch (Throwable $exception) {
+    error_log(
+        'Cart optimization preview bootstrap failed at '
+        . $exception->getFile() . ':' . $exception->getLine()
+        . ': ' . $exception->getMessage()
+    );
+    cartPreviewRespond(503, [
+        'success' => false,
+        'message' => 'The delivery planner could not start. Check the Render application logs.',
+    ]);
 }
 
 $sessionCsrf = $_SESSION['cust_order_csrf'] ?? null;
@@ -255,9 +323,21 @@ try {
 } catch (InvalidArgumentException $exception) {
     cartPreviewRespond(422, ['success' => false, 'message' => $exception->getMessage()]);
 } catch (Throwable $exception) {
-    error_log('Cart optimization preview failed: ' . $exception->getMessage());
+    error_log(
+        'Cart optimization preview failed at '
+        . $exception->getFile() . ':' . $exception->getLine()
+        . ': ' . $exception->getMessage()
+    );
+    $message = 'The delivery plan could not be calculated right now. Please try again.';
+    $exceptionMessage = $exception->getMessage();
+    $sqlState = $exception instanceof PDOException ? (string)$exception->getCode() : '';
+    if (str_starts_with($exceptionMessage, 'An optimization setting is missing:')
+        || str_starts_with($exceptionMessage, 'A required store selection setting is missing:')
+        || in_array($sqlState, ['42P01', '42703'], true)) {
+        $message = 'The Render database is missing order-optimization schema or settings. Apply the database migrations in README.md through delivery_optimization.sql, then retry.';
+    }
     cartPreviewRespond(503, [
         'success' => false,
-        'message' => 'The delivery plan could not be calculated right now. Please try again.',
+        'message' => $message,
     ]);
 }
