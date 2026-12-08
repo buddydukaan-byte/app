@@ -176,7 +176,7 @@ if (!$customer) {
         main { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
 
         .welcome-section {
-            background: linear-gradient(135deg, var(--green), #23844d);
+            background: linear-gradient(135deg, var(--green), var(--green-dark));
             color: white;
             border-radius: 20px;
             padding: 32px;
@@ -270,6 +270,8 @@ if (!$customer) {
             .dashboard-grid { grid-template-columns: 1fr; }
         }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
     <header class="site-header">

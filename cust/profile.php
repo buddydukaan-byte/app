@@ -295,6 +295,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $auth instanceof CustomerAuth && $p
             .form-grid, .account-details { grid-template-columns: 1fr; }
         }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
 <header class="site-header">

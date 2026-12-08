@@ -106,7 +106,7 @@ adminLayoutStart($adminAuth, 'Customer catalog settings');
     .city-suggestions[hidden] { display: none; }
     .city-suggestion { width: 100%; padding: 11px; border: 0; border-radius: 0; background: #fff; color: #17211b; text-align: left; cursor: pointer; }
     .city-suggestion + .city-suggestion { border-top: 1px solid #e8eee9; }
-    .city-suggestion:hover, .city-suggestion:focus { background: #eaf5ed; }
+    .city-suggestion:hover, .city-suggestion:focus { background: var(--primary-light); }
     .city-table-actions { white-space: nowrap; }
 </style>
 <section class="card">

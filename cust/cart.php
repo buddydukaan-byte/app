@@ -688,6 +688,8 @@ $selectionConfigJson = json_encode($selectionConfig, JSON_HEX_TAG | JSON_HEX_APO
             .quantity-value { min-width: 30px; }
         }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
     <header class="site-header">

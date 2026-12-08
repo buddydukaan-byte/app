@@ -1,0 +1,62 @@
+:root {
+    --primary: var(--green, #187a45);
+    --primary-hover: var(--green-dark, #116238);
+    --primary-light: var(--green-soft, #e9f5ed);
+}
+
+html[data-theme="ocean"] {
+    --green: #0ea5e9;
+    --green-dark: #0369a1;
+    --green-soft: #e0f2fe;
+    --orange: #f97316;
+}
+
+html[data-theme="sunset"] {
+    --green: #f97316;
+    --green-dark: #c2410c;
+    --green-soft: #fff7ed;
+    --orange: #eab308;
+}
+
+html[data-theme="forest"] {
+    --green: #16a34a;
+    --green-dark: #15803d;
+    --green-soft: #dcfce7;
+    --orange: #f59e0b;
+}
+
+html[data-theme="violet"] {
+    --green: #8b5cf6;
+    --green-dark: #6d28d9;
+    --green-soft: #f5f3ff;
+    --orange: #f59e0b;
+}
+
+html[data-theme="rose"] {
+    --green: #e11d48;
+    --green-dark: #be123c;
+    --green-soft: #fff1f2;
+    --orange: #f97316;
+}
+
+html[data-theme="amber"] {
+    --green: #f59e0b;
+    --green-dark: #b45309;
+    --green-soft: #fffbeb;
+    --orange: #22c55e;
+}
+
+html[data-theme="cyan"] {
+    --green: #06b6d4;
+    --green-dark: #0e7490;
+    --green-soft: #ecfeff;
+    --orange: #f59e0b;
+}
+
+html[data-theme="indigo"] {
+    --green: #6366f1;
+    --green-dark: #4338ca;
+    --green-soft: #eef2ff;
+    --orange: #f59e0b;
+}
+

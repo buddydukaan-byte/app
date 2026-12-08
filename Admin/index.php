@@ -141,12 +141,14 @@ $title = $titles[$action] ?? $titles['login'];
         p { color: #647168; line-height: 1.55; }
         label { display: grid; gap: 6px; margin: 16px 0; font-size: .92rem; font-weight: 650; }
         input { width: 100%; padding: 11px; border: 1px solid #ccd8ce; border-radius: 8px; font: inherit; }
-        button { width: 100%; min-height: 44px; border: 0; border-radius: 9px; background: #187a45; color: white; font: inherit; font-weight: 700; cursor: pointer; }
-        a { color: #17613a; font-weight: 650; }
+        button { width: 100%; min-height: 44px; border: 0; border-radius: 9px; background: var(--primary); color: white; font: inherit; font-weight: 700; cursor: pointer; }
+        a { color: var(--primary-hover); font-weight: 650; }
         .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
-        .notice { padding: 12px 14px; border-radius: 9px; margin: 14px 0; background: #eaf5ed; color: #17613a; }
+        .notice { padding: 12px 14px; border-radius: 9px; margin: 14px 0; background: var(--primary-light); color: var(--primary-hover); }
         .notice.error { background: #fff0ef; color: #a42b24; }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
 <main>

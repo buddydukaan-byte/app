@@ -159,6 +159,8 @@ try {
             .pagination { align-items: flex-start; }
         }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
     <header class="site-header">

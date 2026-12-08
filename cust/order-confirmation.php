@@ -62,23 +62,39 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Order status | BuddyDukaan</title>
     <style>
-        :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f6f8f5; }
+        :root {
+            color-scheme: light;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+            --ink: #17211b;
+            --muted: #647168;
+            --line: #e8eee9;
+            --surface: #fff;
+            --canvas: #f6f8f5;
+            --green: #187a45;
+            --green-dark: #116238;
+            --green-soft: #e9f5ed;
+            --orange: #e98135;
+            color: var(--ink);
+            background: var(--canvas);
+        }
         * { box-sizing: border-box; }
         body { margin: 0; padding: 32px 16px; }
-        main { max-width: 720px; margin: 0 auto; padding: 28px; background: #fff; border: 1px solid #e1e9e2; border-radius: 16px; box-shadow: 0 8px 26px rgba(22, 50, 31, .06); }
+        main { max-width: 720px; margin: 0 auto; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 26px rgba(22, 50, 31, .06); }
         h1 { margin-top: 0; }
-        .notice { padding: 14px; border-radius: 10px; background: #eaf5ed; color: #17613a; line-height: 1.5; }
+        .notice { padding: 14px; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); line-height: 1.5; }
         .warning { background: #fff6e8; color: #73521c; }
-        .muted { color: #647168; line-height: 1.5; }
-        .items { border-top: 1px solid #e8eee9; margin: 20px 0; }
-        .item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid #e8eee9; }
-        .item span { display: block; margin-top: 4px; color: #647168; font-size: .9rem; }
+        .muted { color: var(--muted); line-height: 1.5; }
+        .items { border-top: 1px solid var(--line); margin: 20px 0; }
+        .item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+        .item span { display: block; margin-top: 4px; color: var(--muted); font-size: .9rem; }
         .totals { display: grid; gap: 8px; margin: 20px 0; }
         .total { display: flex; justify-content: space-between; gap: 16px; }
-        .total.grand { padding-top: 10px; border-top: 1px solid #e8eee9; font-size: 1.1rem; font-weight: 750; }
-        .button { display: inline-flex; margin-top: 8px; padding: 11px 16px; border-radius: 9px; background: #187a45; color: #fff; font-weight: 700; text-decoration: none; }
+        .total.grand { padding-top: 10px; border-top: 1px solid var(--line); font-size: 1.1rem; font-weight: 750; }
+        .button { display: inline-flex; margin-top: 8px; padding: 11px 16px; border-radius: 9px; background: var(--green); color: #fff; font-weight: 700; text-decoration: none; }
         @media (max-width: 520px) { main { padding: 20px; } .item { flex-direction: column; gap: 6px; } }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
 <main>
