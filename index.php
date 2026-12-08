@@ -44,7 +44,7 @@ if ($categoryImagesJson === false) {
     throw new RuntimeException('Could not encode the category images.');
 }
 $googleMapsApiKeyJson = json_encode(
-    $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
+    $_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
     JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 );
 ?>
@@ -737,8 +737,8 @@ $googleMapsApiKeyJson = json_encode(
             <p class="dialog-error" id="locationError" role="status" aria-live="polite"></p>
             <div class="location-preview" id="locationPreview" hidden>
                 <p class="location-preview-label" id="locationPreviewLabel"></p>
-                <div class="location-map" id="locationMap" role="application" aria-label="Map showing the selected location"></div>
                 <button type="button" id="useSelectedLocation" class="primary-button location-confirm" disabled>Use this location</button>
+                <div class="location-map" id="locationMap" role="application" aria-label="Map showing the selected location"></div>
             </div>
         </div>
     </dialog>

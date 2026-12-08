@@ -43,7 +43,7 @@ try {
     exit;
 }
 $initialData = mapsJsonForHtml(['assignments' => $assignments]);
-$googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
+$googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
 $csrfToken = mapsCsrfToken();
 ?>
 <!doctype html>

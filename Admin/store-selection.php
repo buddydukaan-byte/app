@@ -162,13 +162,13 @@ adminLayoutStart($adminAuth, 'Store selection criteria');
 
                 <h2 style="margin-top:24px;">Delivery and pickup settings</h2>
                 <div class="fields">
-                    <label for="minimum_unique_products">Minimum unique products for shared delivery
+                    <label for="minimum_unique_products">Minimum unique products for shared delivery (legacy)
                         <input id="minimum_unique_products" name="settings[minimum_unique_products_for_shared_delivery]" type="number" min="2" max="100" step="1" required value="<?= (int)$configuration['settings']['minimum_unique_products_for_shared_delivery'] ?>">
                     </label>
-                    <label for="minimum_subtotal">Minimum cart subtotal for shared delivery (₹)
+                    <label for="minimum_subtotal">Minimum cart subtotal for shared delivery (₹, legacy)
                         <input id="minimum_subtotal" name="settings[minimum_subtotal_for_shared_delivery]" type="number" min="0" step="0.01" required value="<?= number_format($configuration['settings']['minimum_subtotal_for_shared_delivery'], 2, '.', '') ?>">
                     </label>
-                    <label for="standard_delivery_fee">Standard delivery fee (₹ per order)
+                    <label for="standard_delivery_fee">Standard delivery fee (₹ per order, legacy)
                         <input id="standard_delivery_fee" name="settings[standard_delivery_fee]" type="number" min="0" step="0.01" required value="<?= number_format($configuration['settings']['standard_delivery_fee'], 2, '.', '') ?>">
                     </label>
                     <label for="platform_fee">Handling/platform fee (₹ per order)
@@ -181,7 +181,7 @@ adminLayoutStart($adminAuth, 'Store selection criteria');
                         <input id="additional_store_cost" name="settings[additional_store_cost]" type="number" min="0" step="0.01" required value="<?= number_format($configuration['settings']['additional_store_cost'], 2, '.', '') ?>">
                     </label>
                 </div>
-                <p class="muted">Shared delivery applies when either the unique-product count or subtotal threshold is met; otherwise the standard delivery fee and handling fee remain customer charges.</p>
+                <p class="muted">Live cart selection uses the configured scoring weights, pickup travel settings, and each shop’s delivery fee and free-delivery threshold. Customer delivery charges, handling, minimum driver payout, and profit caps are configured in Order Optimization → Delivery Cost Allocation. The shared-delivery count/subtotal and standard-fee values marked legacy do not override live checkout fees.</p>
                 <button type="submit">Save criteria and settings</button>
             </form>
         <?php else: ?>

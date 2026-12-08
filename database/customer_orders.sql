@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS customer_orders (
     destination_longitude NUMERIC(11, 8) NOT NULL CHECK (destination_longitude BETWEEN -180 AND 180),
     subtotal NUMERIC(12, 2) NOT NULL CHECK (subtotal >= 0),
     delivery_fee NUMERIC(12, 2) NOT NULL CHECK (delivery_fee >= 0),
+    store_delivery_fees NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (store_delivery_fees >= 0),
     platform_fee NUMERIC(12, 2) NOT NULL CHECK (platform_fee >= 0),
     total NUMERIC(12, 2) NOT NULL CHECK (total >= 0),
     currency CHAR(3) NOT NULL DEFAULT 'INR',

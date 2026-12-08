@@ -272,11 +272,25 @@ try {
             if (!is_array($input)) {
                 respond(400, ['success' => false, 'message' => 'Invalid request']);
             }
+            $sessionCsrf = $_SESSION['cust_order_csrf'] ?? null;
+            $requestCsrf = $input['csrf_token'] ?? null;
+            if (!is_string($sessionCsrf) || !is_string($requestCsrf)
+                || !hash_equals($sessionCsrf, $requestCsrf)) {
+                respond(403, ['success' => false, 'message' => 'This request expired. Reload the cart and try again.']);
+            }
 
             $cartProductId = filter_var($input['product_id'] ?? null, FILTER_VALIDATE_INT);
             $offerProductId = filter_var($input['offer_product_id'] ?? null, FILTER_VALIDATE_INT);
+            $customerSelected = filter_var(
+                $input['customer_selected'] ?? false,
+                FILTER_VALIDATE_BOOLEAN,
+                FILTER_NULL_ON_FAILURE
+            );
             if (!$cartProductId || !$offerProductId) {
                 respond(422, ['success' => false, 'message' => 'Select a valid store offer.']);
+            }
+            if ($customerSelected === null) {
+                respond(422, ['success' => false, 'message' => 'The store preference is invalid.']);
             }
 
             StoreSelectionCriteria::ensureCartSelectionColumn($pdo);
@@ -322,10 +336,18 @@ try {
 
             $updateStatement = $pdo->prepare(
                 'UPDATE cart_items
-                 SET selected_offer_product_id = ?, updated_at = NOW()
+                 SET selected_offer_product_id = ?,
+                     customer_selected_shop_id = CASE WHEN ? THEN ? ELSE customer_selected_shop_id END,
+                     updated_at = NOW()
                  WHERE customer_id = ? AND product_id = ?'
             );
-            $updateStatement->execute([$offerProductId, $customerId, $cartProductId]);
+            $updateStatement->execute([
+                $offerProductId,
+                $customerSelected,
+                $customerSelected ? (int)$offer['shop_id'] : null,
+                $customerId,
+                $cartProductId,
+            ]);
             if ($updateStatement->rowCount() === 0) {
                 respond(404, ['success' => false, 'message' => 'Cart item not found.']);
             }
@@ -333,8 +355,51 @@ try {
             respond(200, [
                 'success' => true,
                 'selected_offer_product_id' => (int)$offer['id'],
-                'shop_id' => (int)$offer['shop_id']
+                'shop_id' => (int)$offer['shop_id'],
+                'customer_selected_shop_id' => $customerSelected ? (int)$offer['shop_id'] : null,
             ]);
+        }
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'clear_cart_offer_preference') {
+            session_start();
+            $customerId = $_SESSION['customer_id'] ?? null;
+            if (!$customerId) {
+                respond(401, ['success' => false, 'message' => 'Please sign in']);
+            }
+
+            try {
+                $input = json_decode((string)file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                respond(400, ['success' => false, 'message' => 'Invalid request']);
+            }
+            if (!is_array($input)) {
+                respond(400, ['success' => false, 'message' => 'Invalid request']);
+            }
+            $sessionCsrf = $_SESSION['cust_order_csrf'] ?? null;
+            $requestCsrf = $input['csrf_token'] ?? null;
+            if (!is_string($sessionCsrf) || !is_string($requestCsrf)
+                || !hash_equals($sessionCsrf, $requestCsrf)) {
+                respond(403, ['success' => false, 'message' => 'This request expired. Reload the cart and try again.']);
+            }
+            $cartProductId = filter_var($input['product_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$cartProductId || $cartProductId < 1) {
+                respond(422, ['success' => false, 'message' => 'Select a valid cart product.']);
+            }
+
+            StoreSelectionCriteria::ensureCartSelectionColumn($pdo);
+            $clearPreference = $pdo->prepare(
+                'UPDATE cart_items
+                 SET customer_selected_shop_id = NULL,
+                     selected_offer_product_id = NULL,
+                     updated_at = NOW()
+                 WHERE customer_id = ? AND product_id = ?'
+            );
+            $clearPreference->execute([$customerId, $cartProductId]);
+            if ($clearPreference->rowCount() === 0) {
+                respond(404, ['success' => false, 'message' => 'Cart item not found.']);
+            }
+
+            respond(200, ['success' => true]);
         }
 
         // Update cart quantity

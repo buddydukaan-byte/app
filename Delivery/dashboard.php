@@ -29,7 +29,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
     .dashboard-heading h1 { margin-bottom: 6px; }
     .dashboard-heading p { margin: 0; }
     .eyebrow { margin: 0 0 7px !important; color: #647168; font-size: .75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-    .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
     .summary-card { padding: 18px; background: #fff; border: 1px solid #e1e9e2; border-radius: 14px; box-shadow: 0 8px 26px rgba(22, 50, 31, .05); }
     .summary-card span { display: block; color: #647168; font-size: .9rem; }
     .summary-card strong { display: block; margin-top: 5px; font-size: 1.65rem; }
@@ -60,7 +60,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
     @media (max-width: 640px) {
         .dashboard { margin-top: 22px; }
         .dashboard-heading { align-items: flex-start; flex-direction: column; }
-        .summary-grid { gap: 10px; }
+        .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
         .summary-card { padding: 15px; }
         .assignment-details { grid-template-columns: 1fr; gap: 11px; }
         .assignment-heading { flex-direction: column; }
@@ -95,6 +95,10 @@ deliveryPortalStart('Dashboard', $auth, $person);
                 <div class="summary-card">
                     <span>Completed today</span>
                     <strong><?= (int)$dashboardData['completed_today'] ?></strong>
+                </div>
+                <div class="summary-card">
+                    <span>Completed delivery payout due</span>
+                    <strong>₹<?= number_format((float)$dashboardData['completed_payout_today'], 2) ?></strong>
                 </div>
             </section>
 
@@ -161,6 +165,10 @@ deliveryPortalStart('Dashboard', $auth, $person);
                                         <strong>Delivery destination</strong>
                                         <span><?= DeliveryAuth::escape($assignment['delivery_address']) ?></span>
                                     </div>
+                                    <div>
+                                        <strong>Estimated delivery payout</strong>
+                                        <span>₹<?= number_format((float)($assignment['driver_payout'] ?? 0), 2) ?></span>
+                                    </div>
                                 </div>
 
                                 <?php if ($stops !== []): ?>
@@ -197,7 +205,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
                                     <span><?= DeliveryAuth::escape($delivery['delivery_address']) ?></span>
                                 </div>
                                 <div class="history-date">
-                                    <strong>Delivered</strong>
+                                    <strong>Recorded payout · ₹<?= number_format((float)($delivery['driver_payout'] ?? 0), 2) ?></strong>
                                     <span><?= $deliveredTimestamp === false ? 'Date unavailable' : DeliveryAuth::escape(date('M j, Y, g:i A', $deliveredTimestamp)) ?></span>
                                 </div>
                             </div>

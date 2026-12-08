@@ -86,6 +86,11 @@ final class StoreSelectionCriteria
             'ALTER TABLE cart_items
              ADD COLUMN IF NOT EXISTS selected_offer_product_id BIGINT'
         );
+        $pdo->exec(
+            'ALTER TABLE cart_items
+             ADD COLUMN IF NOT EXISTS customer_selected_shop_id BIGINT
+             REFERENCES shops(id) ON DELETE SET NULL'
+        );
     }
 
     public static function get(PDO $pdo): array

@@ -117,11 +117,29 @@ final class TrackingService
                 $address['country'] ?? '',
             ]);
 
+            $latestDriverLocationStatement = $this->db->prepare(
+                "SELECT driver_latitude, driver_longitude, driver_accuracy_meters,
+                        driver_heading_degrees, driver_speed_mps, location_updated_at
+                 FROM delivery_tracking_sessions
+                 WHERE delivery_person_id = ?
+                   AND status IN ('assigned', 'picked_up', 'in_transit')
+                   AND driver_latitude IS NOT NULL
+                   AND location_updated_at >= NOW() - INTERVAL '2 minutes'
+                 ORDER BY location_updated_at DESC, id DESC
+                 LIMIT 1
+                 FOR SHARE"
+            );
+            $latestDriverLocationStatement->execute([$deliveryPersonId]);
+            $latestDriverLocation = $latestDriverLocationStatement->fetch(PDO::FETCH_ASSOC) ?: null;
+            $latestDriverLocationStatement->closeCursor();
+
             $insert = $this->db->prepare(
                 "INSERT INTO delivery_tracking_sessions
                     (order_reference, customer_id, delivery_person_id,
-                     delivery_address, destination_latitude, destination_longitude)
-                 VALUES (?, ?, ?, ?, ?, ?)
+                     delivery_address, destination_latitude, destination_longitude,
+                     driver_latitude, driver_longitude, driver_accuracy_meters,
+                     driver_heading_degrees, driver_speed_mps, location_updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  RETURNING id"
             );
             $insert->execute([
@@ -131,6 +149,12 @@ final class TrackingService
                 $deliveryAddress,
                 $address['latitude'],
                 $address['longitude'],
+                $latestDriverLocation['driver_latitude'] ?? null,
+                $latestDriverLocation['driver_longitude'] ?? null,
+                $latestDriverLocation['driver_accuracy_meters'] ?? null,
+                $latestDriverLocation['driver_heading_degrees'] ?? null,
+                $latestDriverLocation['driver_speed_mps'] ?? null,
+                $latestDriverLocation['location_updated_at'] ?? null,
             ]);
             $trackingId = (int)$insert->fetchColumn();
             $insert->closeCursor();
@@ -217,14 +241,19 @@ final class TrackingService
     public function activeForDriver(int $deliveryPersonId): array
     {
         $statement = $this->db->prepare(
-            "SELECT id, order_reference, status, delivery_address,
-                    destination_latitude, destination_longitude,
-                    driver_latitude, driver_longitude, driver_accuracy_meters, assigned_at,
-                    driver_heading_degrees, driver_speed_mps, location_updated_at
-             FROM delivery_tracking_sessions
-             WHERE delivery_person_id = ?
-               AND status IN ('assigned', 'picked_up', 'in_transit')
-             ORDER BY assigned_at ASC, id ASC"
+            "SELECT tracking.id, tracking.order_reference, tracking.status, tracking.delivery_address,
+                    tracking.destination_latitude, tracking.destination_longitude,
+                    tracking.driver_latitude, tracking.driver_longitude,
+                    tracking.driver_accuracy_meters, tracking.assigned_at,
+                    tracking.driver_heading_degrees, tracking.driver_speed_mps,
+                    tracking.location_updated_at,
+                    COALESCE(orders.driver_payout, 0) AS driver_payout
+             FROM delivery_tracking_sessions AS tracking
+             LEFT JOIN customer_orders AS orders
+               ON orders.order_reference = tracking.order_reference
+             WHERE tracking.delivery_person_id = ?
+               AND tracking.status IN ('assigned', 'picked_up', 'in_transit')
+             ORDER BY tracking.assigned_at ASC, tracking.id ASC"
         );
         $statement->execute([$deliveryPersonId]);
         $assignments = array_map(
@@ -254,21 +283,28 @@ final class TrackingService
         }
 
         $completedTodayStatement = $this->db->prepare(
-            "SELECT COUNT(*)
-             FROM delivery_tracking_sessions
-             WHERE delivery_person_id = ?
-               AND status = 'delivered'
-               AND delivered_at >= date_trunc('day', NOW())
-               AND delivered_at < date_trunc('day', NOW()) + INTERVAL '1 day'"
+            "SELECT COUNT(*), COALESCE(SUM(orders.driver_payout), 0)
+             FROM delivery_tracking_sessions AS tracking
+             LEFT JOIN customer_orders AS orders
+               ON orders.order_reference = tracking.order_reference
+             WHERE tracking.delivery_person_id = ?
+               AND tracking.status = 'delivered'
+               AND tracking.delivered_at >= date_trunc('day', NOW())
+               AND tracking.delivered_at < date_trunc('day', NOW()) + INTERVAL '1 day'"
         );
         $completedTodayStatement->execute([$deliveryPersonId]);
-        $completedToday = (int)$completedTodayStatement->fetchColumn();
+        $completedTodayRow = $completedTodayStatement->fetch(PDO::FETCH_NUM);
+        $completedToday = (int)($completedTodayRow[0] ?? 0);
+        $completedPayoutToday = (float)($completedTodayRow[1] ?? 0);
 
         $recentCompletedStatement = $this->db->prepare(
-            "SELECT id, order_reference, delivery_address, delivered_at
-             FROM delivery_tracking_sessions
-             WHERE delivery_person_id = ? AND status = 'delivered'
-             ORDER BY delivered_at DESC, id DESC
+            "SELECT tracking.id, tracking.order_reference, tracking.delivery_address,
+                    tracking.delivered_at, COALESCE(orders.driver_payout, 0) AS driver_payout
+             FROM delivery_tracking_sessions AS tracking
+             LEFT JOIN customer_orders AS orders
+               ON orders.order_reference = tracking.order_reference
+             WHERE tracking.delivery_person_id = ? AND tracking.status = 'delivered'
+             ORDER BY tracking.delivered_at DESC, tracking.id DESC
              LIMIT 5"
         );
         $recentCompletedStatement->execute([$deliveryPersonId]);
@@ -284,6 +320,7 @@ final class TrackingService
             'active_assignments' => $activeAssignments,
             'active_count' => count($activeAssignments),
             'completed_today' => $completedToday,
+            'completed_payout_today' => $completedPayoutToday,
             'recent_completed' => $recentCompleted,
         ];
     }

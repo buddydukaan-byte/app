@@ -841,17 +841,17 @@ if ($pdo instanceof PDO && $customer !== null) {
                 <p class="location-error" id="locationError" role="status" aria-live="polite"></p>
                 <div class="location-preview" id="locationPreview" hidden>
                     <p class="location-preview-label" id="locationPreviewLabel"></p>
-                    <div class="location-map" id="locationMap" role="application" aria-label="Map showing selected address"></div>
                     <div class="form-actions">
                         <button type="button" class="btn btn-primary" id="useSelectedLocation" disabled>Select this location</button>
                     </div>
+                    <div class="location-map" id="locationMap" role="application" aria-label="Map showing selected address"></div>
                 </div>
             </div>
         </dialog>
     <?php endif; ?>
 </main>
 <script>
-    const GOOGLE_MAPS_API_KEY = <?= json_encode($_ENV['GOOGLE_MAPS_API_KEY'] ?? '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const GOOGLE_MAPS_API_KEY = <?= json_encode($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const pendingLocationDraft = <?= json_encode(
         $locationDraftForForm,
         JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR

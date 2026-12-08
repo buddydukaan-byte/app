@@ -206,6 +206,7 @@ class CustomerAuth
                     product_id BIGINT NOT NULL,
                     shop_id BIGINT NOT NULL,
                     selected_offer_product_id BIGINT,
+                    customer_selected_shop_id BIGINT REFERENCES shops(id) ON DELETE SET NULL,
                     quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),

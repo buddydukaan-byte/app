@@ -17,7 +17,7 @@ $sections = [
     'price-optimization' => ['Price Optimization Engine', 'Cost weights and combination policy.'],
     'route-optimization' => ['Route Optimization Engine', 'Collection distance and travel-cost limits.'],
     'order-splitting' => ['Order Splitting Engine', 'Shop limits and split-cost controls.'],
-    'delivery-allocation' => ['Delivery Cost Allocation', 'Customer, shopkeeper, and platform contributions.'],
+    'delivery-allocation' => ['Delivery Cost Allocation', 'Customer fees, driver payout, and profit-safe shop contributions.'],
     'simulation' => ['Simulation & Testing', 'Test combinations against current store offers.'],
     'history' => ['Optimization History', 'Past simulations and policy changes.'],
     'configuration' => ['Engine Configuration', 'Integration readiness and active policy.'],
@@ -109,9 +109,11 @@ try {
                 ['items' => $requestedItems],
                 $simulation
             );
-            $successMessage = $simulation['route_source'] === 'google_routes'
-                ? 'Simulation completed using Google Maps Routes.'
-                : 'Simulation completed using straight-line distance estimates. Configure GOOGLE_MAPS_API_KEY to enable road routing.';
+            $successMessage = $simulation['route_warning'] ?? (
+                $simulation['route_source'] === 'google_routes'
+                    ? 'Simulation completed using Google Maps Routes.'
+                    : 'Simulation completed using straight-line distance estimates. Configure GOOGLE_MAPS_API_KEY to enable road routing.'
+            );
         } else {
             throw new InvalidArgumentException('Choose a supported optimization action.');
         }
@@ -144,7 +146,7 @@ try {
     error_log('Order optimization admin error: ' . $exception->getMessage());
     $errorMessage = http_response_code() === 403
         ? $exception->getMessage()
-        : 'Order optimization data is unavailable. Run database/order_optimization.sql and check the application error log.';
+        : 'Order optimization data is unavailable. Run database/order_optimization.sql and database/delivery_optimization.sql, then check the application error log.';
 }
 
 function optimizationEscape($value): string
@@ -339,7 +341,7 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 </table></div>
 
             <?php elseif ($section === 'price-optimization'): ?>
-                <p>Combination simulation evaluates eligible shop offers using product cost, shop delivery fees, estimated pickup travel cost, and the configured constraints. The customer checkout currently continues to use its existing offer-selection flow.</p>
+                <p>Live cart checkout uses the same combination optimizer to select eligible offers across the basket. Price and route costs are revalidated before the order is committed.</p>
                 <?php optimizationSettingsForm($csrf, [
                     ['small_cost_difference', 'Prefer one shop when the cost difference is within (₹)'],
                     ['estimated_travel_cost_per_km', 'Estimated travel cost per km (₹)'],
@@ -347,7 +349,7 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 <p><a href="store-selection.php">Open existing checkout store-selection criteria</a></p>
 
             <?php elseif ($section === 'route-optimization'): ?>
-                <p>Current simulations use straight-line distance between recorded coordinates, not road routes or Google Maps travel times.</p>
+                <p>When Google Maps Routes is configured, the optimizer returns a road route and pickup order. Otherwise it uses straight-line estimates. The customer location is currently used as the route start and end because a driver’s live starting location is not available during cart checkout.</p>
                 <?php optimizationSettingsForm($csrf, [
                     ['maximum_collection_distance_km', 'Maximum collection distance (km)'],
                     ['estimated_travel_cost_per_km', 'Estimated travel cost per km (₹)'],
@@ -364,11 +366,15 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 ], $canManage); ?>
 
             <?php elseif ($section === 'delivery-allocation'): ?>
-                <p>Contributions are compared with estimated delivery expenses to report a net amount. Shopkeeper contributions are applied per selected shop. The ₹20 / ₹15-per-shop / ₹20 defaults are illustrative and configurable; these settings do not alter customer checkout charges.</p>
+                <p>Live checkout uses these settings. Customer delivery is free at or above the minimum basket value; handling remains visible. Every route funds at least the minimum driver payout. Shop contributions are capped below recorded gross product profit; the platform covers any remaining shortfall.</p>
                 <?php optimizationSettingsForm($csrf, [
-                    ['customer_delivery_contribution', 'Customer contribution per order (₹)'],
-                    ['shopkeeper_delivery_contribution_per_shop', 'Shopkeeper contribution per selected shop (₹)'],
-                    ['platform_delivery_contribution', 'BuddyDukaan contribution per order (₹)'],
+                    ['minimum_free_delivery_subtotal', 'Free delivery minimum merchandise subtotal (₹)'],
+                    ['handling_fee', 'Customer handling fee (₹)'],
+                    ['customer_delivery_fee_below_minimum', 'Customer delivery fee below minimum order (₹)'],
+                    ['minimum_driver_payout', 'Minimum driver payout per delivery (₹)', '0.01', '50'],
+                    ['driver_payout_per_km', 'Driver payout per route kilometre (₹)', '0.01', '0.01'],
+                    ['selected_store_customer_share_percent', 'Customer share of extra distance for a requested store (%)', '0.01', '0.01'],
+                    ['shopkeeper_profit_contribution_percent', 'Maximum shop delivery contribution as a share of gross profit (%)', '0.01', '0.01'],
                 ], $canManage); ?>
 
             <?php elseif ($section === 'simulation'): ?>
@@ -397,13 +403,46 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 </form>
                 <?php if (is_array($simulation)): ?>
                     <h2>Recommended combination</h2>
-                    <div class="notice">Estimated total: ₹<?= number_format($simulation['total_cost'], 2) ?> · Product cost ₹<?= number_format($simulation['product_cost'], 2) ?> · Delivery expense ₹<?= number_format($simulation['delivery_expense'], 2) ?> · Route <?= number_format($simulation['route_distance_km'], 2) ?> km (<?= $simulation['route_source'] === 'google_routes' ? 'Google Maps road distance' : 'straight-line estimate' ?>)</div>
+                    <div class="notice">Estimated total: ₹<?= number_format($simulation['total_cost'], 2) ?> · Product cost ₹<?= number_format($simulation['product_cost'], 2) ?> · Store delivery fees ₹<?= number_format($simulation['store_delivery_fees'], 2) ?> · Delivery expense ₹<?= number_format($simulation['delivery_expense'], 2) ?> · Route <?= number_format($simulation['route_distance_km'], 2) ?> km (<?= $simulation['route_source'] === 'google_routes' ? 'Google Maps road distance' : 'straight-line estimate' ?>)</div>
                     <p class="muted">Collection order: <?= optimizationEscape(implode(' → ', $simulation['optimized_shop_sequence'])) ?></p>
                     <table><thead><tr><th>Product</th><th>Shop</th><th>Qty</th><th>Price</th></tr></thead><tbody>
                         <?php foreach ($simulation['offers'] as $offer): ?>
                             <tr><td><?= optimizationEscape($offer['product_name']) ?></td><td><?= optimizationEscape($offer['shop_name']) ?></td><td><?= (int)$offer['quantity'] ?></td><td>₹<?= number_format($offer['line_total'], 2) ?></td></tr>
                         <?php endforeach; ?>
                     </tbody></table>
+                    <h2 style="margin-top:24px;">Live store-selection score</h2>
+                    <p class="muted">Lower scores are preferred. Each enabled Admin criterion contributes its normalized value multiplied by its configured weight. The low-margin split policy adds <?= number_format((float)$simulation['business_rule_penalty_points'], 4) ?> score points.</p>
+                    <?php $criterionLabels = [
+                        'product_price' => 'Product price',
+                        'store_delivery_fee' => 'Store delivery fees',
+                        'route_cost' => 'Estimated pickup travel cost',
+                        'store_consolidation' => 'Store consolidation',
+                    ]; ?>
+                    <table><thead><tr><th>Criterion</th><th>Measured cost</th><th>Weight</th><th>Normalized</th><th>Weighted points</th></tr></thead><tbody>
+                        <?php foreach ($simulation['selection_score_breakdown'] as $criterionKey => $factor): ?>
+                            <tr>
+                                <td><?= optimizationEscape($criterionLabels[$criterionKey] ?? $criterionKey) ?></td>
+                                <td><?= number_format((float)$factor['value'], 2) ?></td>
+                                <td><?= number_format((float)$factor['weight_percent'], 2) ?>%</td>
+                                <td><?= number_format((float)$factor['normalized_percent'], 2) ?>%</td>
+                                <td><?= number_format((float)$factor['weighted_points'], 4) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <tr><th colspan="4">Weighted selection score</th><th><?= number_format((float)$simulation['optimization_score'], 4) ?></th></tr>
+                    </tbody></table>
+                    <?php if ($simulation['shop_delivery_fee_breakdown'] !== []): ?>
+                        <h2 style="margin-top:24px;">Store fee calculation</h2>
+                        <table><thead><tr><th>Store</th><th>Store basket subtotal</th><th>Free-delivery threshold</th><th>Fee charged</th></tr></thead><tbody>
+                            <?php foreach ($simulation['shop_delivery_fee_breakdown'] as $storeFee): ?>
+                                <tr>
+                                    <td><?= optimizationEscape($storeFee['shop_name']) ?></td>
+                                    <td>₹<?= number_format((float)$storeFee['shop_subtotal'], 2) ?></td>
+                                    <td>₹<?= number_format((float)$storeFee['free_delivery_above'], 2) ?></td>
+                                    <td>₹<?= number_format((float)$storeFee['fee_charged'], 2) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody></table>
+                    <?php endif; ?>
                     <h2 style="margin-top:24px;">Delivery cost allocation</h2>
                     <table><thead><tr><th>Party</th><th>Contribution</th></tr></thead><tbody>
                         <tr><td>Customer</td><td>₹<?= number_format($simulation['delivery_allocation']['customer'], 2) ?></td></tr>
@@ -424,7 +463,7 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 <div style="overflow-x:auto;"><table><thead><tr><th>When</th><th>Run</th><th>Admin</th><th>Outcome</th><th>Summary</th></tr></thead><tbody>
                     <?php foreach ($history as $entry): ?>
                         <?php $result = is_array($entry['result']) ? $entry['result'] : json_decode((string)$entry['result'], true); ?>
-                        <tr><td><?= optimizationEscape($entry['created_at']) ?></td><td><?= optimizationEscape($entry['run_type']) ?></td><td><?= optimizationEscape($entry['full_name'] ?? 'Former admin') ?></td><td><?= optimizationEscape($entry['outcome']) ?></td><td><?= isset($result['total_cost']) ? 'Estimated total ₹' . number_format((float)$result['total_cost'], 2) : optimizationEscape($entry['outcome']) ?></td></tr>
+                        <tr><td><?= optimizationEscape($entry['created_at']) ?></td><td><?= optimizationEscape($entry['run_type']) ?></td><td><?= optimizationEscape($entry['full_name'] ?? 'Former admin') ?></td><td><?= optimizationEscape($entry['outcome']) ?></td><td><?= isset($result['driver_payout']) ? 'Driver payout ₹' . number_format((float)$result['driver_payout'], 2) . ' · ' . optimizationEscape($result['route_source'] ?? 'route unavailable') : (isset($result['total_cost']) ? 'Estimated total ₹' . number_format((float)$result['total_cost'], 2) : optimizationEscape($entry['outcome'])) ?></td></tr>
                     <?php endforeach; ?>
                 </tbody></table></div>
 
@@ -432,16 +471,19 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 <p>Policies are stored in PostgreSQL. Updates are restricted to users with the existing checkout-pricing manage permission.</p>
                 <dl>
                     <dt>Policy storage</dt><dd><span class="status">Database configured</span></dd>
-                    <dt>Google Maps Routes</dt><dd><span class="status<?= $mapsConfigured ? '' : ' warning' ?>"><?= $mapsConfigured ? 'API key present; simulations use Routes API' : 'Not configured; simulations use straight-line estimates' ?></span></dd>
-                    <dt>Live checkout</dt><dd>Optimization simulations do not change customer checkout or place orders.</dd>
-                    <dt>Purchase cost</dt><dd><?= $inventory === [] ? 'Product costs are optional; populate purchase_price to classify margins.' : count(array_filter($inventory, static function (array $row): bool { return $row['purchase_price'] !== null; })) . ' of ' . count($inventory) . ' inventory records have purchase costs.' ?></dd>
+                    <dt>Google Maps Routes</dt><dd><span class="status<?= $mapsConfigured ? '' : ' warning' ?>"><?= $mapsConfigured ? 'API key present; API access is checked when a route is requested' : 'Not configured; simulations use straight-line estimates' ?></span><br><span class="muted">Server requests need Routes API enabled, billing active, and a server-appropriate key restriction (not an HTTP-referrer-only restriction).</span></dd>
+                    <dt>Live checkout</dt><dd>Cart preview and checkout use the configured optimizer. Checkout revalidates the quote, stock, and selected stores.</dd>
+                    <dt>Purchase cost</dt><dd><?= $inventory === [] ? 'Product costs are optional; shops without a recorded purchase price cannot contribute to delivery.' : count(array_filter($inventory, static function (array $row): bool { return $row['purchase_price'] !== null; })) . ' of ' . count($inventory) . ' inventory records have purchase costs; missing costs are excluded from shop contribution budgets.' ?></dd>
                 </dl>
 
             <?php elseif ($section === 'reports'): ?>
                 <?php
                 $orderMetrics = $pdo->query(
                     "SELECT COUNT(*) AS order_count,
-                            COALESCE(SUM(delivery_fee), 0) AS delivery_revenue,
+                            COALESCE(SUM(delivery_fee + store_delivery_fees + handling_fee + selected_store_surcharge), 0) AS customer_delivery_charges,
+                            COALESCE(SUM(driver_payout), 0) AS driver_payout,
+                            COALESCE(SUM(shopkeeper_delivery_contribution), 0) AS shopkeeper_contribution,
+                            COALESCE(SUM(platform_delivery_contribution), 0) AS platform_contribution,
                             COALESCE(AVG(subtotal), 0) AS average_subtotal
                      FROM customer_orders
                      WHERE created_at >= NOW() - INTERVAL '30 days'"
@@ -455,12 +497,15 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 ?>
                 <div class="optimization-grid">
                     <div class="optimization-tile"><strong><?= (int)$orderMetrics['order_count'] ?></strong><span>Orders in the last 30 days</span></div>
-                    <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['delivery_revenue'], 2) ?></strong><span>Recorded delivery fees in the last 30 days</span></div>
+                    <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['customer_delivery_charges'], 2) ?></strong><span>Customer delivery, store fees, handling and selected-store charges in the last 30 days</span></div>
+                    <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['driver_payout'], 2) ?></strong><span>Recorded driver payout obligation</span></div>
+                    <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['shopkeeper_contribution'], 2) ?></strong><span>Profit-capped shop contributions</span></div>
+                    <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['platform_contribution'], 2) ?></strong><span>Platform-funded delivery shortfall</span></div>
                     <div class="optimization-tile"><strong>₹<?= number_format((float)$orderMetrics['average_subtotal'], 2) ?></strong><span>Average order subtotal in the last 30 days</span></div>
                     <div class="optimization-tile"><strong><?= $zeroStock ?></strong><span>Inventory records at zero stock (loaded page set)</span></div>
                     <div class="optimization-tile"><strong><?= $missingLocation ?></strong><span>Inventory records missing shop coordinates (loaded page set)</span></div>
                 </div>
-                <p class="muted">These are operational metrics from current order and inventory tables; cost savings are not reported until optimizer decisions are connected to live checkout.</p>
+                <p class="muted">These are recorded order and inventory totals, not proof of realized profit. Shop contribution caps use recorded gross product profit; other shop operating expenses are not included.</p>
             <?php endif; ?>
         </section>
     </div>

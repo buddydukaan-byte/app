@@ -15,6 +15,7 @@ function customerOrderConfirmationEscape(string $value): string
 
 $order = null;
 $items = [];
+$shopFees = [];
 $pageError = '';
 $orderReference = isset($_GET['reference']) && is_string($_GET['reference'])
     ? trim($_GET['reference'])
@@ -25,7 +26,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         $pdo = Database::getConnection();
         $statement = $pdo->prepare(
             'SELECT orders.order_reference, orders.delivery_address, orders.subtotal,
-                    orders.delivery_fee, orders.platform_fee, orders.total,
+                    orders.delivery_fee, orders.handling_fee,
+                    orders.store_delivery_fees, orders.selected_store_surcharge,
+                    orders.platform_fee, orders.total,
                     orders.payment_status, orders.created_at,
                     person.full_name AS delivery_person_name
              FROM customer_orders AS orders
@@ -47,6 +50,17 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             );
             $itemStatement->execute([$orderReference]);
             $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
+
+            $feeStatement = $pdo->prepare(
+                'SELECT shop_name, store_delivery_fee
+                 FROM customer_order_shop_allocations
+                 WHERE order_id = (
+                     SELECT id FROM customer_orders WHERE order_reference = ?
+                 )
+                 ORDER BY pickup_order'
+            );
+            $feeStatement->execute([$orderReference]);
+            $shopFees = $feeStatement->fetchAll(PDO::FETCH_ASSOC);
         }
     } catch (Throwable $exception) {
         error_log('Customer order confirmation could not be loaded: ' . $exception->getMessage());
@@ -131,8 +145,22 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
 
         <div class="totals">
             <div class="total"><span>Products</span><span>₹<?= number_format((float)$order['subtotal'], 2) ?></span></div>
+            <?php if ((float)$order['store_delivery_fees'] > 0): ?>
+                <div class="total"><span>Store delivery fees</span><span>₹<?= number_format((float)$order['store_delivery_fees'], 2) ?></span></div>
+                <?php foreach ($shopFees as $shopFee): ?>
+                    <?php if ((float)$shopFee['store_delivery_fee'] > 0): ?>
+                        <div class="total"><span><?= customerOrderConfirmationEscape($shopFee['shop_name']) ?> delivery</span><span>₹<?= number_format((float)$shopFee['store_delivery_fee'], 2) ?></span></div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            <?php endif; ?>
             <div class="total"><span>Delivery</span><span>₹<?= number_format((float)$order['delivery_fee'], 2) ?></span></div>
-            <div class="total"><span>Handling / platform fee</span><span>₹<?= number_format((float)$order['platform_fee'], 2) ?></span></div>
+            <div class="total"><span>Handling</span><span>₹<?= number_format((float)$order['handling_fee'], 2) ?></span></div>
+            <?php if ((float)$order['selected_store_surcharge'] > 0): ?>
+                <div class="total"><span>Requested-store distance surcharge</span><span>₹<?= number_format((float)$order['selected_store_surcharge'], 2) ?></span></div>
+            <?php endif; ?>
+            <?php if ((float)$order['platform_fee'] > 0): ?>
+                <div class="total"><span>Other platform fee</span><span>₹<?= number_format((float)$order['platform_fee'], 2) ?></span></div>
+            <?php endif; ?>
             <div class="total grand"><span>Order total</span><span>₹<?= number_format((float)$order['total'], 2) ?></span></div>
         </div>
     <?php endif; ?>
