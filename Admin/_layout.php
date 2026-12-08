@@ -20,10 +20,10 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             .admin-menu summary::-webkit-details-marker { display: none; }
             .admin-menu summary.button { user-select: none; }
             .admin-menu nav { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; display: flex; min-width: 230px; flex-direction: column; align-items: stretch; gap: 14px; padding: 16px; background: #fff; border: 1px solid #e1e9e2; border-radius: 12px; box-shadow: 0 8px 26px rgba(22, 50, 31, .12); }
-            a { color: #17613a; font-weight: 650; }
+            a { color: var(--primary-hover); font-weight: 650; }
             .admin-menu form { margin: 0; }
-            button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 9px; background: #187a45; color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
-            button.secondary, .button.secondary { background: #eef4ef; color: #17613a; }
+            button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 9px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+            button.secondary, .button.secondary { background: var(--primary-light); color: var(--primary-hover); }
             button.danger { background: #a42b24; }
             main { max-width: 1040px; margin: 34px auto; padding: 0 18px; }
             .card { background: #fff; border: 1px solid #e1e9e2; border-radius: 14px; padding: 24px; margin-bottom: 18px; box-shadow: 0 8px 26px rgba(22, 50, 31, .05); }
@@ -33,9 +33,9 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             label { display: grid; gap: 6px; color: #35443a; font-size: .92rem; font-weight: 650; }
             input, select { width: 100%; padding: 10px 11px; border: 1px solid #ccd8ce; border-radius: 8px; font: inherit; }
             input[type=checkbox] { width: auto; }
-            input:focus, select:focus { outline: 3px solid #cce8d4; border-color: #187a45; }
+            input:focus, select:focus { outline: 3px solid var(--primary-light); border-color: var(--primary); }
             .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 16px 0; }
-            .notice { padding: 12px 14px; border-radius: 9px; margin: 14px 0; background: #eaf5ed; color: #17613a; }
+            .notice { padding: 12px 14px; border-radius: 9px; margin: 14px 0; background: var(--primary-light); color: var(--primary-hover); }
             .notice.error { background: #fff0ef; color: #a42b24; }
             .muted { color: #647168; font-size: .9rem; }
             .role-list { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 12px 0; }
@@ -45,6 +45,8 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             th { color: #46564b; font-size: .88rem; }
             @media (max-width: 640px) { header { align-items: flex-start; flex-direction: column; } main { margin-top: 20px; } .card { padding: 18px; } table { display: block; overflow-x: auto; } }
         </style>
+        <link rel="stylesheet" href="/cust/theme.css?v=4">
+        <script src="/cust/theme.js?v=4" defer></script>
     </head>
     <body>
     <header>

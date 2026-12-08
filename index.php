@@ -345,7 +345,7 @@ $googleMapsApiKeyJson = json_encode(
             padding: 34px 38px;
             border-radius: 22px;
             color: white;
-            background: linear-gradient(115deg, #155d39, #23844d 64%, #58a665);
+            background: linear-gradient(115deg, var(--green-dark), var(--green) 64%, var(--green-dark));
             box-shadow: var(--shadow);
         }
         .welcome::after {
@@ -636,6 +636,8 @@ $googleMapsApiKeyJson = json_encode(
             .shop-distance-filter { width: 112px; padding: 0 6px; }
         }
     </style>
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
     <header class="site-header">

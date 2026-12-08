@@ -38,7 +38,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
     .assignment-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .assignment-heading h3 { margin: 0 0 5px; font-size: 1.05rem; }
     .assignment-heading p { margin: 0; font-size: .88rem; }
-    .status-chip { display: inline-flex; padding: 6px 10px; border-radius: 999px; background: #eaf5ed; color: #17613a; font-size: .78rem; font-weight: 750; white-space: nowrap; }
+    .status-chip { display: inline-flex; padding: 6px 10px; border-radius: 999px; background: var(--primary-light); color: var(--primary-hover); font-size: .78rem; font-weight: 750; white-space: nowrap; }
     .assignment-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
     .assignment-details strong { display: block; margin-bottom: 4px; font-size: .84rem; }
     .assignment-details span { color: #647168; font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -47,7 +47,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
     .pickup-state { flex: 0 0 auto; min-width: 84px; color: #647168; font-size: .78rem; font-weight: 700; }
     .delivery-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
     .delivery-progress li { padding-top: 9px; border-top: 3px solid #e1e9e2; color: #647168; font-size: .75rem; }
-    .delivery-progress li.is-complete, .delivery-progress li.is-current { border-color: #187a45; color: #17613a; font-weight: 750; }
+    .delivery-progress li.is-complete, .delivery-progress li.is-current { border-color: var(--primary); color: var(--primary-hover); font-weight: 750; }
     .history-list { display: grid; gap: 0; }
     .history-item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid #e8eee9; }
     .history-item:last-child { border-bottom: 0; }

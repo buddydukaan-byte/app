@@ -24,6 +24,8 @@ try {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <link rel="stylesheet" href="/Maps/assets/tracking.css">
+        <link rel="stylesheet" href="/cust/theme.css?v=4">
+        <script src="/cust/theme.js?v=4" defer></script>
         <title>Tracking setup required | BuddyDukaan</title>
     </head>
     <body>
@@ -52,6 +54,8 @@ $csrfToken = mapsCsrfToken();
     <meta name="theme-color" content="#17613a">
     <title>Live delivery map | BuddyDukaan</title>
     <link rel="stylesheet" href="/Maps/assets/tracking.css">
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
 <div

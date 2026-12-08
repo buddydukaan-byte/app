@@ -15,10 +15,10 @@ function deliveryPortalStart(string $title, DeliveryAuth $auth, ?array $person =
             * { box-sizing: border-box; }
             body { min-height: 100vh; margin: 0; }
             header { min-height: 68px; padding: 14px max(18px, calc((100% - 1040px) / 2)); background: #fff; border-bottom: 1px solid #e1e9e2; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
-            .brand { display: grid; gap: 2px; color: #17613a; text-decoration: none; }
+            .brand { display: grid; gap: 2px; color: var(--primary-hover); text-decoration: none; }
             .brand small { color: #647168; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
             nav { display: flex; align-items: center; gap: 16px; }
-            a { color: #17613a; font-weight: 650; }
+            a { color: var(--primary-hover); font-weight: 650; }
             nav a { text-decoration: none; }
             main { max-width: 1040px; margin: 36px auto; padding: 0 18px; }
             .auth-wrap { max-width: 540px; margin: 46px auto; }
@@ -29,10 +29,10 @@ function deliveryPortalStart(string $title, DeliveryAuth $auth, ?array $person =
             form { display: grid; gap: 15px; }
             label { display: grid; gap: 7px; color: #35443a; font-size: .92rem; font-weight: 650; }
             input { width: 100%; padding: 12px; border: 1px solid #ccd8ce; border-radius: 9px; font: inherit; }
-            input:focus { outline: 3px solid #cce8d4; border-color: #187a45; }
-            button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 9px; background: #187a45; color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
-            button.secondary, .button.secondary { background: #eef4ef; color: #17613a; }
-            .notice { padding: 13px 15px; border-radius: 10px; margin: 16px 0; background: #eaf5ed; color: #17613a; line-height: 1.5; }
+            input:focus { outline: 3px solid var(--primary-light); border-color: var(--primary); }
+            button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 9px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+            button.secondary, .button.secondary { background: var(--primary-light); color: var(--primary-hover); }
+            .notice { padding: 13px 15px; border-radius: 10px; margin: 16px 0; background: var(--primary-light); color: var(--primary-hover); line-height: 1.5; }
             .notice.error { background: #fff0ef; color: #a42b24; }
             .field-help, .muted { color: #647168; font-size: .88rem; }
             .links { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 20px; }
@@ -41,6 +41,8 @@ function deliveryPortalStart(string $title, DeliveryAuth $auth, ?array $person =
             .summary strong { display: block; margin-bottom: 5px; }
             @media (max-width: 620px) { header { align-items: flex-start; flex-direction: column; } main { margin: 22px auto; } .card { padding: 20px; } .auth-wrap { margin: 18px auto; } }
         </style>
+        <link rel="stylesheet" href="/cust/theme.css?v=4">
+        <script src="/cust/theme.js?v=4" defer></script>
     </head>
     <body>
     <header>
