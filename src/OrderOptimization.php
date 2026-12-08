@@ -1,6 +1,9 @@
 <?php
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/OrderDeliveryPolicy.php';
+require_once __DIR__ . '/StoreSelectionCriteria.php';
+require_once __DIR__ . '/StoreSelectionScorer.php';
 
 final class OrderOptimization
 {
@@ -15,6 +18,13 @@ final class OrderOptimization
         'customer_delivery_contribution' => 20,
         'shopkeeper_delivery_contribution_per_shop' => 15,
         'platform_delivery_contribution' => 20,
+        'minimum_free_delivery_subtotal' => 199,
+        'handling_fee' => 15,
+        'customer_delivery_fee_below_minimum' => 35,
+        'minimum_driver_payout' => 50,
+        'driver_payout_per_km' => 8,
+        'selected_store_customer_share_percent' => 50,
+        'shopkeeper_profit_contribution_percent' => 25,
     ];
 
     public static function settings(PDO $pdo): array
@@ -31,6 +41,16 @@ final class OrderOptimization
             }
             $settings[$key] = (float)$rows[$key];
         }
+        if ($settings['minimum_driver_payout'] < 50
+            || $settings['driver_payout_per_km'] <= 0
+            || $settings['handling_fee'] + $settings['customer_delivery_fee_below_minimum']
+                > $settings['minimum_driver_payout']
+            || $settings['selected_store_customer_share_percent'] <= 0
+            || $settings['selected_store_customer_share_percent'] >= 100
+            || $settings['shopkeeper_profit_contribution_percent'] <= 0
+            || $settings['shopkeeper_profit_contribution_percent'] >= 100) {
+            throw new RuntimeException('The delivery policy settings are outside their supported safety limits.');
+        }
         return $settings;
     }
 
@@ -43,6 +63,12 @@ final class OrderOptimization
                 throw new InvalidArgumentException('Enter a valid non-negative value for ' . str_replace('_', ' ', $key) . '.');
             }
             $maximum = $key === 'maximum_shops_per_order' ? 10 : 1000000;
+            if (in_array($key, [
+                'selected_store_customer_share_percent',
+                'shopkeeper_profit_contribution_percent',
+            ], true)) {
+                $maximum = 99.99;
+            }
             if ((float)$value > $maximum) {
                 throw new InvalidArgumentException('The value for ' . str_replace('_', ' ', $key) . ' is too large.');
             }
@@ -54,6 +80,22 @@ final class OrderOptimization
             throw new InvalidArgumentException('Maximum shops per order must be a whole number between 1 and 10.');
         }
         $settings['maximum_shops_per_order'] = (int)$shopLimit;
+        if ($settings['minimum_driver_payout'] < 50) {
+            throw new InvalidArgumentException('The minimum driver payout cannot be less than ₹50.');
+        }
+        if ($settings['handling_fee'] + $settings['customer_delivery_fee_below_minimum']
+            > $settings['minimum_driver_payout']) {
+            throw new InvalidArgumentException('Handling plus below-minimum delivery charges cannot exceed the minimum driver payout.');
+        }
+        if ($settings['driver_payout_per_km'] <= 0) {
+            throw new InvalidArgumentException('Driver payout per road kilometre must be greater than zero.');
+        }
+        if ($settings['selected_store_customer_share_percent'] <= 0) {
+            throw new InvalidArgumentException('The customer must share a positive portion of an explicitly requested store detour.');
+        }
+        if ($settings['shopkeeper_profit_contribution_percent'] <= 0) {
+            throw new InvalidArgumentException('Set a positive shopkeeper contribution share; individual contributions remain capped by gross profit.');
+        }
 
         $pdo->beginTransaction();
         try {
@@ -178,7 +220,12 @@ final class OrderOptimization
         ]);
     }
 
-    public static function simulate(PDO $pdo, array $requestedItems, float $destinationLatitude, float $destinationLongitude): array
+    public static function simulate(
+        PDO $pdo,
+        array $requestedItems,
+        float $destinationLatitude,
+        float $destinationLongitude
+    ): array
     {
         if ($requestedItems === [] || count($requestedItems) > 10
             || !self::validCoordinate($destinationLatitude, -90, 90)
@@ -187,6 +234,9 @@ final class OrderOptimization
         }
 
         $settings = self::settings($pdo);
+        $selectionConfig = StoreSelectionCriteria::get($pdo);
+        $selectionWeights = $selectionConfig['criteria_weights'];
+        $selectionSettings = $selectionConfig['settings'];
         $lowMarginThreshold = null;
         foreach (self::marginRules($pdo) as $rule) {
             if ($rule['category'] === 'Low' && $rule['maximum_margin_percent'] !== null) {
@@ -195,6 +245,7 @@ final class OrderOptimization
             }
         }
         $choices = [];
+        $selectedStoreExtraDistances = [];
         foreach ($requestedItems as $item) {
             $baseProductId = filter_var($item['product_id'] ?? null, FILTER_VALIDATE_INT);
             $quantity = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT);
@@ -236,11 +287,59 @@ final class OrderOptimization
             if ($offers === []) {
                 throw new InvalidArgumentException('No online, in-stock shop offers were found for product variant ' . $baseProductId . '.');
             }
+            $preferredShopId = null;
+            if (array_key_exists('preferred_shop_id', $item)
+                && $item['preferred_shop_id'] !== null && $item['preferred_shop_id'] !== '') {
+                $preferredShopId = filter_var($item['preferred_shop_id'], FILTER_VALIDATE_INT);
+                if ($preferredShopId === false || $preferredShopId < 1) {
+                    throw new InvalidArgumentException('A selected store preference is invalid.');
+                }
+            }
+            $nearestOfferDistance = null;
+            $preferredOfferDistance = null;
+            foreach ($offers as $offer) {
+                $distance = self::distanceKm(
+                    $destinationLatitude,
+                    $destinationLongitude,
+                    (float)$offer['latitude'],
+                    (float)$offer['longitude']
+                );
+                $nearestOfferDistance = $nearestOfferDistance === null
+                    ? $distance
+                    : min($nearestOfferDistance, $distance);
+                if ($preferredShopId !== null && (int)$offer['shop_id'] === $preferredShopId) {
+                    $preferredOfferDistance = $preferredOfferDistance === null
+                        ? $distance
+                        : min($preferredOfferDistance, $distance);
+                }
+            }
+            if ($preferredShopId !== null && $preferredOfferDistance === null) {
+                throw new InvalidArgumentException(
+                    'Your selected store cannot fulfill this product quantity. Choose another store or update the quantity.'
+                );
+            }
+            if ($preferredShopId !== null && $nearestOfferDistance !== null) {
+                $selectedStoreExtraDistances[$preferredShopId] = max(
+                    $selectedStoreExtraDistances[$preferredShopId] ?? 0.0,
+                    max(0.0, $preferredOfferDistance - $nearestOfferDistance)
+                );
+                $offers = array_values(array_filter(
+                    $offers,
+                    static function (array $offer) use ($preferredShopId): bool {
+                        return (int)$offer['shop_id'] === $preferredShopId;
+                    }
+                ));
+            }
+            $requestedItemIndex = count($choices);
             foreach ($offers as &$offer) {
                 $offer['product_id'] = (int)$offer['product_id'];
                 $offer['shop_id'] = (int)$offer['shop_id'];
+                $offer['requested_item_index'] = $requestedItemIndex;
                 $offer['quantity'] = $quantity;
                 $offer['price'] = (float)$offer['price'];
+                $offer['purchase_price'] = $offer['purchase_price'] === null
+                    ? null
+                    : (float)$offer['purchase_price'];
                 $offer['line_total'] = round($offer['price'] * $quantity, 2);
                 $offer['latitude'] = (float)$offer['latitude'];
                 $offer['longitude'] = (float)$offer['longitude'];
@@ -250,6 +349,29 @@ final class OrderOptimization
             unset($offer);
             $choices[] = $offers;
         }
+
+        $maximumProductSubtotal = 0.0;
+        $maximumOfferDeliveryFee = 0.0;
+        foreach ($choices as $itemOffers) {
+            $maximumLineTotal = 0.0;
+            foreach ($itemOffers as $offer) {
+                $maximumLineTotal = max($maximumLineTotal, (float)$offer['line_total']);
+                $maximumOfferDeliveryFee = max(
+                    $maximumOfferDeliveryFee,
+                    (float)$offer['delivery_fee']
+                );
+            }
+            $maximumProductSubtotal += $maximumLineTotal;
+        }
+        $maximumShops = (int)$settings['maximum_shops_per_order'];
+        $scoringScales = [
+            'product_price' => $maximumProductSubtotal,
+            'store_delivery_fee' => $maximumOfferDeliveryFee * $maximumShops,
+            'route_cost' => (float)$settings['maximum_collection_distance_km']
+                * (float)$selectionSettings['estimated_travel_cost_per_km'],
+            'store_consolidation' => max(0, $maximumShops - 1)
+                * (float)$selectionSettings['additional_store_cost'],
+        ];
 
         $best = null;
         $singleShopBest = null;
@@ -262,7 +384,12 @@ final class OrderOptimization
             &$evaluated,
             &$searchLimitReached,
             $choices,
+            $selectedStoreExtraDistances,
             $settings,
+            $selectionWeights,
+            $selectionSettings,
+            $scoringScales,
+            $maximumProductSubtotal,
             $lowMarginThreshold,
             $destinationLatitude,
             $destinationLongitude
@@ -306,10 +433,31 @@ final class OrderOptimization
                 }
                 $shops[$offer['shop_id']]['line_total'] += $offer['line_total'];
             }
+            $shopDeliveryFees = 0.0;
+            $shopDeliveryFeeBreakdown = [];
+            foreach ($shops as $shopId => $shopData) {
+                $shopOffer = $shopData['offer'];
+                $shopSubtotal = (float)$shopData['line_total'];
+                $shopDeliveryFee = StoreSelectionScorer::storeDeliveryFee(
+                    $shopSubtotal,
+                    (float)$shopOffer['delivery_fee'],
+                    (float)$shopOffer['free_delivery_above']
+                );
+                $shopDeliveryFees += $shopDeliveryFee;
+                $shopDeliveryFeeBreakdown[(int)$shopId] = [
+                    'shop_id' => (int)$shopId,
+                    'shop_name' => (string)$shopOffer['shop_name'],
+                    'shop_subtotal' => round($shopSubtotal, 2),
+                    'delivery_fee' => round((float)$shopOffer['delivery_fee'], 2),
+                    'free_delivery_above' => round((float)$shopOffer['free_delivery_above'], 2),
+                    'fee_charged' => $shopDeliveryFee,
+                ];
+            }
+            $shopOrder = self::nearestShopOrder($shops, $destinationLatitude, $destinationLongitude);
             $routeKm = 0.0;
             $previous = [$destinationLatitude, $destinationLongitude];
-            foreach ($shops as $shopData) {
-                $shop = $shopData['offer'];
+            foreach ($shopOrder as $shopId) {
+                $shop = $shops[$shopId]['offer'];
                 $routeKm += self::distanceKm($previous[0], $previous[1], $shop['latitude'], $shop['longitude']);
                 $previous = [$shop['latitude'], $shop['longitude']];
             }
@@ -318,37 +466,42 @@ final class OrderOptimization
                 return;
             }
 
-            $storeDelivery = 0.0;
+            $shopGrossProfits = [];
             foreach ($shops as $shopData) {
-                $shop = $shopData['offer'];
-                if ($shop['free_delivery_above'] <= 0 || $shopData['line_total'] < $shop['free_delivery_above']) {
-                    $storeDelivery += $shop['delivery_fee'];
+                $shopId = (int)$shopData['offer']['shop_id'];
+                $shopGrossProfits[$shopId] = 0.0;
+            }
+            foreach ($chosen as $offer) {
+                if ($offer['purchase_price'] !== null) {
+                    $shopGrossProfits[$offer['shop_id']] += max(
+                        0.0,
+                        ($offer['price'] - $offer['purchase_price']) * $offer['quantity']
+                    );
                 }
             }
-            $travelCost = round($routeKm * (float)$settings['estimated_travel_cost_per_km'], 2);
-            $deliveryExpense = round(
-                max($storeDelivery, 0)
-                + $travelCost
-                + max(0, count($shops) - 1) * (float)$settings['additional_store_cost'],
-                2
+            $selectedExtraCosts = [];
+            foreach ($selectedStoreExtraDistances as $shopId => $extraDistance) {
+                if (isset($shops[$shopId])) {
+                    $selectedExtraCosts[$shopId] = round(
+                        $extraDistance * (float)$settings['driver_payout_per_km'],
+                        2
+                    );
+                }
+            }
+            $allocation = OrderDeliveryPolicy::quote(
+                $settings,
+                $productsTotal,
+                $routeKm,
+                $shopGrossProfits,
+                $selectedExtraCosts,
+                max(0, count($shops) - 1) * (float)$settings['additional_store_cost']
             );
+            $deliveryExpense = $allocation['driver_payout'];
             if ($deliveryExpense > $settings['maximum_delivery_cost']) {
                 return;
             }
 
-            $totalCost = round($productsTotal + $deliveryExpense, 2);
-            $contributions = round(
-                $settings['customer_delivery_contribution']
-                + count($shops) * $settings['shopkeeper_delivery_contribution_per_shop']
-                + $settings['platform_delivery_contribution'],
-                2
-            );
-            $allocation = [
-                'customer' => round($settings['customer_delivery_contribution'], 2),
-                'shopkeepers' => round(count($shops) * $settings['shopkeeper_delivery_contribution_per_shop'], 2),
-                'platform' => round($settings['platform_delivery_contribution'], 2),
-                'total' => $contributions,
-            ];
+            $contributions = $allocation['funding_total'];
             $shopLineCounts = [];
             foreach ($chosen as $offer) {
                 $shopLineCounts[$offer['shop_id']] = ($shopLineCounts[$offer['shop_id']] ?? 0) + 1;
@@ -367,32 +520,60 @@ final class OrderOptimization
                 }
             }
             $splitPenalty = round($lowMarginSplitCount * $settings['low_margin_split_penalty'], 2);
+            $splitPenaltyPoints = $maximumProductSubtotal > 0
+                ? ($splitPenalty / $maximumProductSubtotal) * 100
+                : 0.0;
+            $selectionScore = StoreSelectionScorer::score(
+                [
+                    'product_price' => $productsTotal,
+                    'store_delivery_fee' => $shopDeliveryFees,
+                    'route_cost' => $routeKm * (float)$selectionSettings['estimated_travel_cost_per_km'],
+                    'store_consolidation' => max(0, count($shops) - 1)
+                        * (float)$selectionSettings['additional_store_cost'],
+                ],
+                $selectionWeights,
+                $scoringScales
+            );
+            $economicTotal = round($productsTotal + $shopDeliveryFees + $deliveryExpense, 2);
             $candidate = [
                 'offers' => $chosen,
                 'shop_count' => count($shops),
                 'product_cost' => round($productsTotal, 2),
-                'route_distance_km' => round($routeKm, 2),
+                'store_delivery_fees' => round($shopDeliveryFees, 2),
+                'shop_delivery_fee_breakdown' => $shopDeliveryFeeBreakdown,
+                'route_distance_km' => $allocation['route_distance_km'],
                 'delivery_expense' => $deliveryExpense,
-                'store_delivery_fees' => round($storeDelivery, 2),
-                'total_cost' => $totalCost,
+                'total_cost' => $economicTotal,
                 'delivery_contributions' => $contributions,
                 'delivery_allocation' => $allocation,
+                'shop_gross_profits' => $shopGrossProfits,
+                'selected_store_extra_costs' => $selectedExtraCosts,
+                'customer_delivery_fee' => $allocation['customer_delivery_fee'],
+                'handling_fee' => $allocation['handling_fee'],
+                'customer_selected_store_surcharge' => $allocation['customer_selected_store_surcharge'],
+                'shopkeeper_delivery_contribution' => $allocation['shopkeeper_contribution'],
+                'platform_delivery_contribution' => $allocation['platform_contribution'],
+                'driver_payout' => $allocation['driver_payout'],
                 'low_margin_split_count' => $lowMarginSplitCount,
                 'business_rule_penalty' => $splitPenalty,
-                'optimization_score' => round($totalCost + $splitPenalty, 2),
+                'optimization_score' => round($selectionScore['score'] + $splitPenaltyPoints, 4),
+                'selection_score_breakdown' => $selectionScore['breakdown'],
+                'business_rule_penalty_points' => round($splitPenaltyPoints, 4),
                 'buddydukaan_net' => round(
-                    $settings['platform_delivery_contribution']
-                    + $settings['customer_delivery_contribution']
-                    + count($shops) * $settings['shopkeeper_delivery_contribution_per_shop']
-                    - $deliveryExpense,
+                    $allocation['platform_contribution'],
                     2
                 ),
             ];
-            if ($best === null || $candidate['optimization_score'] < $best['optimization_score']) {
+            if ($best === null
+                || $candidate['optimization_score'] < $best['optimization_score'] - 0.0001
+                || (abs($candidate['optimization_score'] - $best['optimization_score']) <= 0.0001
+                    && ($candidate['business_rule_penalty'] < $best['business_rule_penalty']
+                        || ($candidate['business_rule_penalty'] === $best['business_rule_penalty']
+                            && $candidate['total_cost'] < $best['total_cost'])))) {
                 $best = $candidate;
             }
             if (count($shops) === 1
-                && ($singleShopBest === null || $totalCost < $singleShopBest['total_cost'])) {
+                && ($singleShopBest === null || $economicTotal < $singleShopBest['total_cost'])) {
                 $singleShopBest = $candidate;
             }
         };
@@ -409,40 +590,77 @@ final class OrderOptimization
             $best = $singleShopBest;
         }
         $route = self::googleRoute($best['offers'], $destinationLatitude, $destinationLongitude);
+        $routeWarning = null;
+        if (is_array($route) && isset($route['route_error'])) {
+            $routeWarning = (string)$route['route_error'];
+            $route = null;
+        }
         if ($route !== null) {
             $actualRouteDistanceKm = $route['distance_meters'] / 1000;
-            $best['route_distance_km'] = round($actualRouteDistanceKm, 2);
-            $actualDeliveryExpense =
-                $best['store_delivery_fees']
-                + $actualRouteDistanceKm * $settings['estimated_travel_cost_per_km']
-                + max(0, $best['shop_count'] - 1) * $settings['additional_store_cost'];
+            $allocation = OrderDeliveryPolicy::quote(
+                $settings,
+                $best['product_cost'],
+                $actualRouteDistanceKm,
+                $best['shop_gross_profits'],
+                $best['selected_store_extra_costs'],
+                max(0, $best['shop_count'] - 1) * (float)$settings['additional_store_cost']
+            );
             if ($actualRouteDistanceKm > $settings['maximum_collection_distance_km']
-                || $actualDeliveryExpense > $settings['maximum_delivery_cost']) {
+                || $allocation['driver_payout'] > $settings['maximum_delivery_cost']) {
                 throw new InvalidArgumentException('The Google Maps route exceeds the configured collection-distance or delivery-cost limit.');
             }
-            $best['delivery_expense'] = round($actualDeliveryExpense, 2);
-            $best['total_cost'] = round($best['product_cost'] + $best['delivery_expense'], 2);
-            $best['buddydukaan_net'] = round(
-                $settings['customer_delivery_contribution']
-                + $best['shop_count'] * $settings['shopkeeper_delivery_contribution_per_shop']
-                + $settings['platform_delivery_contribution']
-                - $best['delivery_expense'],
+            $best['route_distance_km'] = round($actualRouteDistanceKm, 2);
+            $best['delivery_expense'] = $allocation['driver_payout'];
+            $best['total_cost'] = round(
+                $best['product_cost'] + $best['store_delivery_fees'] + $best['delivery_expense'],
                 2
             );
+            $best['delivery_allocation'] = $allocation;
+            $best['delivery_contributions'] = $allocation['funding_total'];
+            $best['customer_delivery_fee'] = $allocation['customer_delivery_fee'];
+            $best['handling_fee'] = $allocation['handling_fee'];
+            $best['customer_selected_store_surcharge'] = $allocation['customer_selected_store_surcharge'];
+            $best['shopkeeper_delivery_contribution'] = $allocation['shopkeeper_contribution'];
+            $best['platform_delivery_contribution'] = $allocation['platform_contribution'];
+            $best['driver_payout'] = $allocation['driver_payout'];
+            $best['buddydukaan_net'] = round($allocation['platform_contribution'], 2);
             $best['optimized_shop_order'] = $route['shop_order'];
             $best['optimized_shop_sequence'] = $route['shop_sequence'];
+            $best['route_polyline'] = $route['encoded_polyline'];
             $best['route_source'] = 'google_routes';
         } else {
-            $best['optimized_shop_order'] = [];
-            $best['optimized_shop_sequence'] = [];
+            $shopData = [];
             foreach ($best['offers'] as $offer) {
-                if (!in_array((int)$offer['shop_id'], $best['optimized_shop_order'], true)) {
-                    $best['optimized_shop_order'][] = (int)$offer['shop_id'];
-                    $best['optimized_shop_sequence'][] = (string)$offer['shop_name'];
+                if (!isset($shopData[$offer['shop_id']])) {
+                    $shopData[$offer['shop_id']] = ['offer' => $offer];
                 }
             }
+            $best['optimized_shop_order'] = self::nearestShopOrder(
+                $shopData,
+                $destinationLatitude,
+                $destinationLongitude
+            );
+            $best['optimized_shop_sequence'] = [];
+            foreach ($best['optimized_shop_order'] as $shopId) {
+                foreach ($best['offers'] as $offer) {
+                    if ((int)$offer['shop_id'] === $shopId) {
+                        $best['optimized_shop_sequence'][] = (string)$offer['shop_name'];
+                        break;
+                    }
+                }
+            }
+            $best['route_polyline'] = null;
             $best['route_source'] = 'straight_line_estimate';
         }
+        if ($routeWarning !== null) {
+            $best['route_warning'] = $routeWarning;
+        }
+        $best['route_points'] = self::routePoints(
+            $best['offers'],
+            $best['optimized_shop_order'],
+            $destinationLatitude,
+            $destinationLongitude
+        );
         $best['evaluated_combinations'] = $evaluated;
         return $best;
     }
@@ -498,7 +716,7 @@ final class OrderOptimization
                 [
                     'headers' => [
                         'X-Goog-Api-Key' => $apiKey,
-                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.optimizedIntermediateWaypointIndex',
+                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.optimizedIntermediateWaypointIndex,routes.polyline.encodedPolyline',
                         'Content-Type' => 'application/json',
                     ],
                     'json' => $body,
@@ -506,33 +724,61 @@ final class OrderOptimization
                 ]
             );
             $status = $response->getStatusCode();
+            $responseBody = (string)$response->getBody();
             if ($status < 200 || $status >= 300) {
-                error_log('Google Routes request failed; HTTP status ' . $status . '.');
-                throw new InvalidArgumentException('Google Maps could not calculate this route. Check the Routes API key, enabled services, and quota.');
+                $errorPayload = json_decode($responseBody, true);
+                $providerStatus = is_array($errorPayload)
+                    ? (string)($errorPayload['error']['status'] ?? 'unknown')
+                    : 'unknown';
+                $providerMessage = is_array($errorPayload)
+                    ? (string)($errorPayload['error']['message'] ?? 'No provider message returned.')
+                    : 'Google returned a non-JSON error response.';
+                $providerMessage = substr(
+                    preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($providerMessage)) ?? '',
+                    0,
+                    300
+                );
+                error_log(
+                    'Google Routes request failed; HTTP ' . $status
+                    . ', status ' . $providerStatus . ': ' . $providerMessage
+                );
+                if ($status === 403) {
+                    return ['route_error' => 'Google Maps denied road routing; the displayed route is a straight-line estimate.'];
+                }
+                if ($status === 429) {
+                    return ['route_error' => 'Google Maps Routes quota or rate limit was reached; the displayed route is a straight-line estimate.'];
+                }
+                if ($status === 400) {
+                    return ['route_error' => 'Google Maps rejected the road-route request; the displayed route is a straight-line estimate.'];
+                }
+                return ['route_error' => 'Google Maps road routing is unavailable; the displayed route is a straight-line estimate.'];
             }
-            $payload = json_decode((string)$response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+            $payload = json_decode($responseBody, true, 512, JSON_THROW_ON_ERROR);
         } catch (\GuzzleHttp\Exception\GuzzleException $exception) {
             error_log('Google Routes request failed: ' . get_class($exception));
-            throw new InvalidArgumentException('Google Maps route service is currently unavailable. Try again later.');
+            return ['route_error' => 'Google Maps road routing is unavailable; the displayed route is a straight-line estimate.'];
         } catch (JsonException $exception) {
             error_log('Google Routes returned invalid JSON.');
-            throw new InvalidArgumentException('Google Maps returned an unreadable route response.');
+            return ['route_error' => 'Google Maps returned an invalid road route; the displayed route is a straight-line estimate.'];
         }
 
         $route = $payload['routes'][0] ?? null;
         if (!is_array($route) || !is_numeric($route['distanceMeters'] ?? null)) {
-            throw new InvalidArgumentException('Google Maps did not return a usable route for these locations.');
+            error_log('Google Routes response did not contain a usable route.');
+            return ['route_error' => 'Google Maps did not return a usable road route; the displayed route is a straight-line estimate.'];
         }
         $order = $route['optimizedIntermediateWaypointIndex'] ?? array_keys(array_values($shops));
         if (!is_array($order) || count($order) !== count($shops)) {
-            throw new InvalidArgumentException('Google Maps returned an invalid collection sequence.');
+            error_log('Google Routes response contained an invalid pickup sequence.');
+            return ['route_error' => 'Google Maps returned an invalid pickup sequence; the displayed route is a straight-line estimate.'];
         }
         $shopList = array_values($shops);
         $shopOrder = [];
         $shopSequence = [];
         foreach ($order as $index) {
             if (!is_int($index) || !isset($shopList[$index])) {
-                throw new InvalidArgumentException('Google Maps returned an invalid collection sequence.');
+                error_log('Google Routes response contained an invalid pickup sequence.');
+                return ['route_error' => 'Google Maps returned an invalid pickup sequence; the displayed route is a straight-line estimate.'];
             }
             $shopOrder[] = $shopList[$index]['shop_id'];
             $shopSequence[] = $shopList[$index]['shop_name'];
@@ -541,7 +787,86 @@ final class OrderOptimization
             'distance_meters' => (float)$route['distanceMeters'],
             'shop_order' => $shopOrder,
             'shop_sequence' => $shopSequence,
+            'encoded_polyline' => is_string($route['polyline']['encodedPolyline'] ?? null)
+                ? $route['polyline']['encodedPolyline']
+                : null,
         ];
+    }
+
+    private static function nearestShopOrder(
+        array $shops,
+        float $destinationLatitude,
+        float $destinationLongitude
+    ): array {
+        $remaining = array_fill_keys(array_keys($shops), true);
+        $order = [];
+        $latitude = $destinationLatitude;
+        $longitude = $destinationLongitude;
+        while ($remaining !== []) {
+            $nearestShopId = null;
+            $nearestDistance = null;
+            foreach (array_keys($remaining) as $shopId) {
+                $shop = $shops[$shopId]['offer'];
+                $distance = self::distanceKm(
+                    $latitude,
+                    $longitude,
+                    (float)$shop['latitude'],
+                    (float)$shop['longitude']
+                );
+                if ($nearestDistance === null || $distance < $nearestDistance) {
+                    $nearestDistance = $distance;
+                    $nearestShopId = $shopId;
+                }
+            }
+            if ($nearestShopId === null) {
+                break;
+            }
+            $order[] = (int)$nearestShopId;
+            $latitude = (float)$shops[$nearestShopId]['offer']['latitude'];
+            $longitude = (float)$shops[$nearestShopId]['offer']['longitude'];
+            unset($remaining[$nearestShopId]);
+        }
+
+        return $order;
+    }
+
+    private static function routePoints(
+        array $offers,
+        array $shopOrder,
+        float $destinationLatitude,
+        float $destinationLongitude
+    ): array {
+        $offersByShop = [];
+        foreach ($offers as $offer) {
+            $offersByShop[(int)$offer['shop_id']] = $offer;
+        }
+        $points = [[
+            'kind' => 'customer',
+            'name' => 'Delivery address',
+            'latitude' => $destinationLatitude,
+            'longitude' => $destinationLongitude,
+        ]];
+        foreach ($shopOrder as $shopId) {
+            if (!isset($offersByShop[$shopId])) {
+                continue;
+            }
+            $offer = $offersByShop[$shopId];
+            $points[] = [
+                'kind' => 'shop',
+                'shop_id' => (int)$shopId,
+                'name' => (string)$offer['shop_name'],
+                'latitude' => (float)$offer['latitude'],
+                'longitude' => (float)$offer['longitude'],
+            ];
+        }
+        $points[] = [
+            'kind' => 'customer',
+            'name' => 'Delivery address',
+            'latitude' => $destinationLatitude,
+            'longitude' => $destinationLongitude,
+        ];
+
+        return $points;
     }
 
     private static function distanceKm(float $lat1, float $lon1, float $lat2, float $lon2): float

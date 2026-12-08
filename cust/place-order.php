@@ -51,12 +51,25 @@ if ($addressId === false || $addressId < 1
     || !is_string($checkoutToken) || !preg_match('/^[a-f0-9]{64}$/', $checkoutToken)) {
     placeOrderRespond(400, ['success' => false, 'message' => 'Choose a saved address and try again.']);
 }
+$deliveryQuote = $_SESSION['cart_optimization_quote'] ?? null;
+$quoteId = $request['quote_id'] ?? null;
+if (!is_array($deliveryQuote)
+    || !is_string($quoteId)
+    || !isset($deliveryQuote['quote_id'])
+    || !hash_equals((string)$deliveryQuote['quote_id'], $quoteId)) {
+    placeOrderRespond(422, ['success' => false, 'message' => 'Refresh your delivery plan before placing the order.']);
+}
+if ((float)($deliveryQuote['selected_store_surcharge'] ?? 0) > 0
+    && ($request['surcharge_accepted'] ?? false) !== true) {
+    placeOrderRespond(422, ['success' => false, 'message' => 'Confirm the selected-store distance surcharge before placing the order.']);
+}
 
 try {
     $orderReference = (new CustomerOrderService())->placeFromCart(
         (int)$customerId,
         (int)$addressId,
-        $checkoutToken
+        $checkoutToken,
+        $deliveryQuote
     );
     placeOrderRespond(200, [
         'success' => true,

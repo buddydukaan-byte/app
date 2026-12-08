@@ -141,7 +141,7 @@ $tabLabels = [
     'settings' => 'Settings',
 ];
 $googleMapsApiKeyJson = json_encode(
-    $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
+    $_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
     JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 );
 ?>
@@ -1177,9 +1177,14 @@ $googleMapsApiKeyJson = json_encode(
 
             <?php elseif ($activeTab === 'delivery'): ?>
                 <section class="tab-panel active" id="panel-delivery">
-                    <div class="placeholder">
-                        <h3>Delivery</h3>
-                        <p>Track and manage your deliveries here.</p>
+                    <div class="card">
+                        <h3 class="card-title">Orders assigned to this store</h3>
+                        <p>Review the products this store needs to fulfill and its recorded, profit-capped delivery contribution.</p>
+                        <?php if ($currentShopId !== null): ?>
+                            <a class="btn-primary" href="orders.php">View shop orders</a>
+                        <?php else: ?>
+                            <p>Create or select a store to view its orders.</p>
+                        <?php endif; ?>
                     </div>
                 </section>
 

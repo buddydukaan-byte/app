@@ -26,7 +26,7 @@ if ($tracking === null && !$loadFailed) {
 }
 
 $initialData = mapsJsonForHtml(['tracking' => $tracking]);
-$googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
+$googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
 ?>
 <!doctype html>
 <html lang="en">

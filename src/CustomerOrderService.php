@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/StoreSelectionCriteria.php';
+require_once __DIR__ . '/OrderOptimization.php';
+require_once __DIR__ . '/CartOrderQuote.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
 
 final class CustomerOrderService
@@ -15,16 +17,56 @@ final class CustomerOrderService
         $this->db->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
     }
 
-    public function placeFromCart(int $customerId, int $addressId, string $checkoutToken): string
+    public function placeFromCart(
+        int $customerId,
+        int $addressId,
+        string $checkoutToken,
+        array $deliveryQuote
+    ): string
     {
         if ($customerId < 1 || $addressId < 1 || !preg_match('/^[a-f0-9]{64}$/', $checkoutToken)) {
             throw new InvalidArgumentException('Choose a valid delivery address and try placing the order again.');
         }
 
-        $selection = StoreSelectionCriteria::get($this->db);
+        if ((int)($deliveryQuote['customer_id'] ?? 0) !== $customerId
+            || (int)($deliveryQuote['address_id'] ?? 0) !== $addressId
+            || !is_int($deliveryQuote['created_at'] ?? null)
+            || time() - $deliveryQuote['created_at'] > 600
+            || time() < $deliveryQuote['created_at']
+            || !is_string($deliveryQuote['cart_fingerprint'] ?? null)
+            || !is_string($deliveryQuote['address_fingerprint'] ?? null)
+            || !is_string($deliveryQuote['settings_fingerprint'] ?? null)) {
+            throw new InvalidArgumentException('Your delivery plan expired. Refresh the cart before placing the order.');
+        }
         $this->db->beginTransaction();
         $stage = 'locking this checkout request';
         try {
+            $stage = 'locking delivery policy settings';
+            $this->db->query(
+                'SELECT setting_key FROM order_optimization_settings
+                 ORDER BY setting_key FOR SHARE'
+            )->fetchAll(PDO::FETCH_COLUMN);
+            $this->db->query(
+                'SELECT setting_key FROM store_selection_settings
+                 ORDER BY setting_key FOR SHARE'
+            )->fetchAll(PDO::FETCH_COLUMN);
+            $this->db->query(
+                'SELECT criterion_key FROM store_selection_criteria
+                 ORDER BY criterion_key FOR SHARE'
+            )->fetchAll(PDO::FETCH_COLUMN);
+            $selection = StoreSelectionCriteria::get($this->db);
+            $optimizationSettings = OrderOptimization::settings($this->db);
+            if (!hash_equals(
+                $deliveryQuote['settings_fingerprint'],
+            CartOrderQuote::settingsFingerprint(
+                $optimizationSettings,
+                $selection['settings'],
+                $selection['criteria_weights']
+            )
+            )) {
+                throw new InvalidArgumentException('Your delivery plan or prices changed. Refresh the cart before placing the order.');
+            }
+
             $requestLock = $this->db->prepare('SELECT pg_advisory_xact_lock(hashtext(?))');
             $requestLock->execute(['customer-order:' . $checkoutToken]);
             $requestLock->fetchColumn();
@@ -57,6 +99,12 @@ final class CustomerOrderService
             if (!$address) {
                 throw new InvalidArgumentException('The selected delivery address is no longer available.');
             }
+            if (!hash_equals(
+                $deliveryQuote['address_fingerprint'],
+                hash('sha256', json_encode($address, JSON_THROW_ON_ERROR))
+            )) {
+                throw new InvalidArgumentException('Your delivery address changed after the route was calculated. Refresh the cart.');
+            }
             if (!self::validCoordinate($address['latitude'] ?? null, -90, 90)
                 || !self::validCoordinate($address['longitude'] ?? null, -180, 180)) {
                 throw new InvalidArgumentException('Update this saved address with a map location before ordering.');
@@ -64,7 +112,8 @@ final class CustomerOrderService
 
             $stage = 'locking the cart';
             $cartStatement = $this->db->prepare(
-                'SELECT id, product_id, shop_id, selected_offer_product_id, quantity
+                'SELECT id, product_id, shop_id, selected_offer_product_id,
+                        customer_selected_shop_id, quantity
                  FROM cart_items
                  WHERE customer_id = ?
                  ORDER BY id
@@ -75,6 +124,25 @@ final class CustomerOrderService
             $cartStatement->closeCursor();
             if ($cartItems === []) {
                 throw new InvalidArgumentException('Your cart is empty.');
+            }
+            if (!hash_equals(
+                $deliveryQuote['cart_fingerprint'],
+                CartOrderQuote::cartFingerprint($cartItems)
+            )) {
+                throw new InvalidArgumentException('Your cart changed after the delivery plan was calculated. Refresh the cart.');
+            }
+
+            $quotedOffers = [];
+            foreach ($deliveryQuote['offers'] ?? [] as $quotedOffer) {
+                if (!is_array($quotedOffer)
+                    || !isset($quotedOffer['cart_product_id'], $quotedOffer['cart_row_id'])
+                    || isset($quotedOffers[(int)$quotedOffer['cart_product_id']])) {
+                    throw new InvalidArgumentException('The delivery plan is invalid. Refresh the cart.');
+                }
+                $quotedOffers[(int)$quotedOffer['cart_product_id']] = $quotedOffer;
+            }
+            if (count($quotedOffers) !== count($cartItems)) {
+                throw new InvalidArgumentException('The delivery plan is missing a cart item. Refresh the cart.');
             }
 
             $stage = 'selecting an active delivery partner';
@@ -111,9 +179,10 @@ final class CustomerOrderService
             );
             $offerStatement = $this->db->prepare(
                 'SELECT p.id, p.shop_id, p.catalog_product_id, p.product_type,
-                        p.name, p.price, p.unit, p.stock_quantity, p.is_active,
+                        p.name, p.price, p.purchase_price, p.unit, p.stock_quantity, p.is_active,
                         s.name AS shop_name, s.is_active AS shop_is_active,
-                        s.is_online, s.latitude, s.longitude
+                        s.is_online, s.latitude, s.longitude,
+                        s.delivery_fee, s.free_delivery_above
                  FROM products AS p
                  JOIN shops AS s ON s.id = p.shop_id
                  WHERE p.id = ?
@@ -124,10 +193,18 @@ final class CustomerOrderService
             $orderLines = [];
             $shopIds = [];
             $cartRowIds = [];
+            $currentShopGrossProfits = [];
+            $currentShopDeliveryDetails = [];
             $subtotal = 0.0;
             foreach ($cartItems as $cartItem) {
                 $quantity = (int)$cartItem['quantity'];
                 $cartRowIds[] = (int)$cartItem['id'];
+                $quotedOffer = $quotedOffers[(int)$cartItem['product_id']] ?? null;
+                if (!$quotedOffer
+                    || (int)$quotedOffer['cart_row_id'] !== (int)$cartItem['id']
+                    || (int)$quotedOffer['cart_product_id'] !== (int)$cartItem['product_id']) {
+                    throw new InvalidArgumentException('The delivery plan no longer matches your cart. Refresh the cart.');
+                }
                 $baseProductStatement->execute([
                     (int)$cartItem['product_id'],
                     (int)$cartItem['shop_id'],
@@ -138,9 +215,9 @@ final class CustomerOrderService
                     throw new InvalidArgumentException('A cart product is no longer available. Refresh your cart and try again.');
                 }
 
-                $offerId = filter_var($cartItem['selected_offer_product_id'], FILTER_VALIDATE_INT);
+                $offerId = filter_var($quotedOffer['product_id'] ?? null, FILTER_VALIDATE_INT);
                 if ($offerId === false || $offerId < 1) {
-                    throw new InvalidArgumentException('Choose an available store offer for every product before ordering.');
+                    throw new InvalidArgumentException('The delivery plan has an invalid store offer. Refresh the cart.');
                 }
                 $offerStatement->execute([$offerId]);
                 $offer = $offerStatement->fetch(PDO::FETCH_ASSOC);
@@ -165,8 +242,27 @@ final class CustomerOrderService
                 $productId = (int)$offer['id'];
                 $shopId = (int)$offer['shop_id'];
                 $unitPrice = round((float)$offer['price'], 2);
+                if (abs($unitPrice - (float)($quotedOffer['price'] ?? -1)) > 0.009
+                    || abs((float)$offer['latitude'] - (float)($quotedOffer['latitude'] ?? 999)) > 0.000001
+                    || abs((float)$offer['longitude'] - (float)($quotedOffer['longitude'] ?? 999)) > 0.000001
+                    || (string)$offer['shop_name'] !== (string)($quotedOffer['shop_name'] ?? '')
+                    || (string)$offer['name'] !== (string)($quotedOffer['product_name'] ?? '')
+                    || (int)$offer['stock_quantity'] < $quantity
+                    || ($cartItem['customer_selected_shop_id'] !== null
+                        && (int)$cartItem['customer_selected_shop_id'] !== $shopId)) {
+                    throw new InvalidArgumentException('A store price, stock level, or preference changed. Refresh the delivery plan.');
+                }
                 $lineTotal = round($unitPrice * $quantity, 2);
+                if (abs($lineTotal - (float)($quotedOffer['line_total'] ?? -1)) > 0.009) {
+                    throw new InvalidArgumentException('A product total changed. Refresh the delivery plan.');
+                }
                 $subtotal = round($subtotal + $lineTotal, 2);
+                if ($offer['purchase_price'] !== null) {
+                    $currentShopGrossProfits[$shopId] = ($currentShopGrossProfits[$shopId] ?? 0.0)
+                        + max(0.0, ($unitPrice - (float)$offer['purchase_price']) * $quantity);
+                } else {
+                    $currentShopGrossProfits[$shopId] = $currentShopGrossProfits[$shopId] ?? 0.0;
+                }
                 $orderLines[] = [
                     'product_id' => $productId,
                     'shop_id' => $shopId,
@@ -178,6 +274,16 @@ final class CustomerOrderService
                     'unit_price' => $unitPrice,
                     'line_total' => $lineTotal,
                 ];
+                if (!isset($currentShopDeliveryDetails[$shopId])) {
+                    $currentShopDeliveryDetails[$shopId] = [
+                        'shop_id' => $shopId,
+                        'shop_name' => (string)$offer['shop_name'],
+                        'shop_subtotal' => 0.0,
+                        'delivery_fee' => (float)$offer['delivery_fee'],
+                        'free_delivery_above' => (float)$offer['free_delivery_above'],
+                    ];
+                }
+                $currentShopDeliveryDetails[$shopId]['shop_subtotal'] += $lineTotal;
                 if (!in_array($shopId, $shopIds, true)) {
                     $shopIds[] = $shopId;
                 }
@@ -187,10 +293,113 @@ final class CustomerOrderService
                 throw new InvalidArgumentException('A delivery can include pickups from at most 10 stores.');
             }
 
+            if (abs($subtotal - (float)($deliveryQuote['subtotal'] ?? -1)) > 0.009) {
+                throw new InvalidArgumentException('The basket total changed. Refresh the delivery plan.');
+            }
+            $currentStoreDeliveryFees = 0.0;
+            foreach ($currentShopDeliveryDetails as $shopId => &$shopDetails) {
+                $shopDetails['shop_subtotal'] = round($shopDetails['shop_subtotal'], 2);
+                $shopDetails['fee_charged'] = StoreSelectionScorer::storeDeliveryFee(
+                    $shopDetails['shop_subtotal'],
+                    $shopDetails['delivery_fee'],
+                    $shopDetails['free_delivery_above']
+                );
+                $currentStoreDeliveryFees += $shopDetails['fee_charged'];
+            }
+            unset($shopDetails);
+            $quotedShopFees = $deliveryQuote['shop_delivery_fee_breakdown'] ?? null;
+            if (!is_array($quotedShopFees) || count($quotedShopFees) !== count($currentShopDeliveryDetails)) {
+                throw new InvalidArgumentException('The delivery plan is missing store fee details. Refresh the cart.');
+            }
+            foreach ($currentShopDeliveryDetails as $shopId => $shopDetails) {
+                $quotedShopFee = $quotedShopFees[$shopId] ?? $quotedShopFees[(string)$shopId] ?? null;
+                if (!is_array($quotedShopFee)
+                    || abs((float)($quotedShopFee['shop_subtotal'] ?? -1) - $shopDetails['shop_subtotal']) > 0.009
+                    || abs((float)($quotedShopFee['delivery_fee'] ?? -1) - $shopDetails['delivery_fee']) > 0.009
+                    || abs((float)($quotedShopFee['free_delivery_above'] ?? -1) - $shopDetails['free_delivery_above']) > 0.009
+                    || abs((float)($quotedShopFee['fee_charged'] ?? -1) - $shopDetails['fee_charged']) > 0.009) {
+                    throw new InvalidArgumentException('A store delivery fee or free-delivery threshold changed. Refresh the delivery plan.');
+                }
+            }
+            if (abs($currentStoreDeliveryFees - (float)($deliveryQuote['store_delivery_fees'] ?? -1)) > 0.009) {
+                throw new InvalidArgumentException('A store delivery fee or free-delivery threshold changed. Refresh the delivery plan.');
+            }
+            $quotedGrossProfits = $deliveryQuote['shop_gross_profits'] ?? null;
+            if (!is_array($quotedGrossProfits)) {
+                throw new InvalidArgumentException('The delivery plan is missing shop contribution data.');
+            }
+            foreach ($shopIds as $shopId) {
+                $quotedProfit = (float)($quotedGrossProfits[$shopId] ?? $quotedGrossProfits[(string)$shopId] ?? 0);
+                if (abs(($currentShopGrossProfits[$shopId] ?? 0.0) - $quotedProfit) > 0.009) {
+                    throw new InvalidArgumentException('A shop’s recorded purchase cost changed. Refresh the delivery plan.');
+                }
+            }
+
             $deliveryAddress = self::formatAddress($address);
-            $deliveryFee = round((float)$selection['settings']['standard_delivery_fee'], 2);
-            $platformFee = round((float)$selection['settings']['platform_fee'], 2);
-            $total = round($subtotal + $deliveryFee + $platformFee, 2);
+            $deliveryFee = round((float)($deliveryQuote['delivery_fee'] ?? -1), 2);
+            $handlingFee = round((float)($deliveryQuote['handling_fee'] ?? -1), 2);
+            $platformFee = round((float)($deliveryQuote['platform_fee'] ?? -1), 2);
+            $selectedStoreSurcharge = round((float)($deliveryQuote['selected_store_surcharge'] ?? -1), 2);
+            $storeDeliveryFees = round($currentStoreDeliveryFees, 2);
+            $driverPayout = round((float)($deliveryQuote['driver_payout'] ?? 0), 2);
+            $shopkeeperContribution = round(
+                (float)($deliveryQuote['shopkeeper_delivery_contribution'] ?? -1),
+                2
+            );
+            $platformContribution = round(
+                (float)($deliveryQuote['platform_delivery_contribution'] ?? -1),
+                2
+            );
+            if (min($deliveryFee, $handlingFee, $platformFee, $selectedStoreSurcharge, $storeDeliveryFees) < 0
+                || $driverPayout < (float)$optimizationSettings['minimum_driver_payout']
+                || $shopkeeperContribution < 0
+                || $platformContribution < 0) {
+                throw new InvalidArgumentException('The delivery plan contains invalid charges. Refresh the cart.');
+            }
+            $total = round(
+                $subtotal + $storeDeliveryFees + $deliveryFee + $handlingFee
+                    + $platformFee + $selectedStoreSurcharge,
+                2
+            );
+            if (abs($total - (float)($deliveryQuote['total'] ?? -1)) > 0.009
+                || abs($driverPayout - $shopkeeperContribution - $platformContribution
+                    - (float)($deliveryQuote['delivery_allocation']['customer_contribution'] ?? -1)) > 0.02) {
+                throw new InvalidArgumentException('The delivery fee breakdown changed. Refresh the delivery plan.');
+            }
+            $optimizedShopOrder = array_map('intval', $deliveryQuote['optimized_shop_order'] ?? []);
+            if (count($optimizedShopOrder) !== count($shopIds)
+                || count(array_unique($optimizedShopOrder)) !== count($shopIds)
+                || array_diff($optimizedShopOrder, $shopIds) !== []
+                || array_diff($shopIds, $optimizedShopOrder) !== []) {
+                throw new InvalidArgumentException('The delivery route no longer matches the selected stores. Refresh the cart.');
+            }
+            $allocation = $deliveryQuote['delivery_allocation'] ?? null;
+            $shopContributions = is_array($allocation) && is_array($allocation['shop_contributions'] ?? null)
+                ? $allocation['shop_contributions']
+                : [];
+            $shopContributionTotal = 0.0;
+            foreach ($shopIds as $shopId) {
+                $contribution = round((float)($shopContributions[$shopId] ?? $shopContributions[(string)$shopId] ?? 0), 2);
+                $profitCap = round(
+                    ($currentShopGrossProfits[$shopId] ?? 0.0)
+                    * (float)$optimizationSettings['shopkeeper_profit_contribution_percent'] / 100,
+                    2
+                );
+                if ($contribution < 0 || $contribution > $profitCap + 0.009) {
+                    throw new InvalidArgumentException('A shop contribution exceeds its recorded profit limit. Refresh the delivery plan.');
+                }
+                $shopContributionTotal += $contribution;
+            }
+            if (abs($shopContributionTotal - $shopkeeperContribution) > 0.009) {
+                throw new InvalidArgumentException('The shop contribution breakdown changed. Refresh the delivery plan.');
+            }
+            $routeSnapshot = [
+                'source' => (string)($deliveryQuote['route_source'] ?? ''),
+                'polyline' => $deliveryQuote['route_polyline'] ?? null,
+                'points' => $deliveryQuote['route_points'] ?? [],
+                'shop_order' => $optimizedShopOrder,
+                'shop_sequence' => $deliveryQuote['optimized_shop_sequence'] ?? [],
+            ];
             $orderReference = 'BDK-' . gmdate('ymd') . '-' . strtoupper(bin2hex(random_bytes(8)));
 
             $stage = 'saving the order';
@@ -198,8 +407,12 @@ final class CustomerOrderService
                 "INSERT INTO customer_orders
                     (order_reference, checkout_token, customer_id, delivery_person_id,
                      delivery_address_id, delivery_address, destination_latitude,
-                     destination_longitude, subtotal, delivery_fee, platform_fee, total)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     destination_longitude, subtotal, delivery_fee, store_delivery_fees,
+                     platform_fee, total,
+                     handling_fee, selected_store_surcharge, driver_payout,
+                     shopkeeper_delivery_contribution, platform_delivery_contribution,
+                     route_distance_km, optimized_route)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB))
                  RETURNING id"
             );
             $insertOrder->execute([
@@ -213,8 +426,16 @@ final class CustomerOrderService
                 $address['longitude'],
                 $subtotal,
                 $deliveryFee,
+                $storeDeliveryFees,
                 $platformFee,
                 $total,
+                $handlingFee,
+                $selectedStoreSurcharge,
+                $driverPayout,
+                $shopkeeperContribution,
+                $platformContribution,
+                (float)($deliveryQuote['route_distance_km'] ?? 0),
+                json_encode($routeSnapshot, JSON_THROW_ON_ERROR),
             ]);
             $orderId = (int)$insertOrder->fetchColumn();
             $insertOrder->closeCursor();
@@ -257,12 +478,44 @@ final class CustomerOrderService
                 $insertLine->closeCursor();
             }
 
+            $shopNameById = [];
+            foreach ($orderLines as $line) {
+                $shopNameById[$line['shop_id']] = $line['shop_name'];
+            }
+            $insertAllocation = $this->db->prepare(
+                'INSERT INTO customer_order_shop_allocations
+                    (order_id, shop_id, shop_name, pickup_order,
+                     estimated_gross_profit, delivery_contribution, store_delivery_fee,
+                     customer_selected)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $selectedShopIds = [];
+            foreach ($cartItems as $cartItem) {
+                if ($cartItem['customer_selected_shop_id'] !== null) {
+                    $selectedShopIds[(int)$cartItem['customer_selected_shop_id']] = true;
+                }
+            }
+            $stage = 'saving per-store delivery allocations';
+            foreach ($optimizedShopOrder as $index => $shopId) {
+                $insertAllocation->execute([
+                    $orderId,
+                    $shopId,
+                    $shopNameById[$shopId],
+                    $index + 1,
+                    round((float)($currentShopGrossProfits[$shopId] ?? 0.0), 2),
+                    round((float)($shopContributions[$shopId] ?? $shopContributions[(string)$shopId] ?? 0), 2),
+                    round((float)($currentShopDeliveryDetails[$shopId]['fee_charged'] ?? 0.0), 2),
+                    isset($selectedShopIds[$shopId]),
+                ]);
+                $insertAllocation->closeCursor();
+            }
+
             $stage = 'creating the delivery assignment';
             (new TrackingService())->createTrackingForOrder(
                 $orderReference,
                 $customerId,
                 $driverId,
-                $shopIds,
+                $optimizedShopOrder,
                 $addressId
             );
 

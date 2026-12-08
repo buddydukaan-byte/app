@@ -233,7 +233,7 @@ adminLayoutStart($adminAuth, 'Customer catalog settings');
 <?php if ($canManageSettings): ?>
 <script>
     const googleMapsApiKey = <?= json_encode(
-        $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
+        $_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '',
         JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
     ) ?>;
     const citySearch = document.getElementById('citySearch');
