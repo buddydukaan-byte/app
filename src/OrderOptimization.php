@@ -264,8 +264,9 @@ final class OrderOptimization
             }
 
             $statement = $pdo->prepare(
-                'SELECT p.id AS product_id, p.name AS product_name, p.price, p.purchase_price,
-                        p.stock_quantity, s.id AS shop_id, s.name AS shop_name,
+                'SELECT p.id AS product_id, p.name AS product_name, p.product_type, p.unit,
+                        p.price, p.purchase_price, p.stock_quantity,
+                        s.id AS shop_id, s.name AS shop_name,
                         s.latitude, s.longitude, s.delivery_fee, s.free_delivery_above
                  FROM products p
                  JOIN shops s ON s.id = p.shop_id
