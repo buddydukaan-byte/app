@@ -1271,7 +1271,16 @@ $googleMapsMapIdJson = json_encode(
                         csrf_token: window.cartOrderRequest.csrf_token
                     })
                 });
-                const result = await response.json();
+                const responseText = await response.text();
+                let result;
+                try {
+                    result = JSON.parse(responseText);
+                } catch (parseError) {
+                    throw new Error(
+                        'The server returned an invalid response (HTTP ' + response.status
+                        + '). Check the Render application logs and confirm the latest deployment is running.'
+                    );
+                }
                 if (requestId !== optimizationRequestId) return false;
                 if (!response.ok || !result.success) {
                     throw new Error(result.message || 'The delivery plan could not be calculated.');
