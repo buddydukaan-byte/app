@@ -820,7 +820,7 @@ $googleMapsMapIdJson = json_encode(
                         <?php endif; ?>
                     </section>
                     <section class="route-card" aria-labelledby="routeHeading">
-                        <h2 id="routeHeading">Selected pickup route</h2>
+                        <h2 id="routeHeading">Pickup-to-door road route</h2>
                         <p class="route-status" id="routeStatus" role="status" aria-live="polite">Choose a delivery address to calculate the route.</p>
                         <div class="route-map" id="cartRouteMap" aria-label="Map showing the selected store pickup route"></div>
                         <ol class="route-stops" id="routeStops" aria-label="Selected store pickup order"></ol>
@@ -1017,7 +1017,11 @@ $googleMapsMapIdJson = json_encode(
         function renderStoreBreakdown(shops) {
             const breakdown = document.getElementById('storeBreakdown');
             breakdown.replaceChildren();
-            shops.forEach(shop => {
+            const deliveryOrder = [...shops].reverse().map((shop, index) => ({
+                ...shop,
+                pickup_order: index + 1
+            }));
+            deliveryOrder.forEach(shop => {
                 const row = document.createElement('div');
                 row.className = 'store-fee-row';
                 const head = document.createElement('div');
@@ -1164,9 +1168,13 @@ $googleMapsMapIdJson = json_encode(
 
         async function renderRoute(quote) {
             const shops = quote.shops || [];
+            const deliveryOrder = [...shops].reverse().map((shop, index) => ({
+                ...shop,
+                pickup_order: index + 1
+            }));
             const stops = document.getElementById('routeStops');
             stops.replaceChildren();
-            shops.forEach(shop => {
+            deliveryOrder.forEach(shop => {
                 const row = document.createElement('li');
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -1177,33 +1185,26 @@ $googleMapsMapIdJson = json_encode(
                 stops.appendChild(row);
             });
 
-            const distance = Number(quote.route_distance_km) || 0;
-            setRouteStatus('Estimated pickup route · customer location used as the start/end · '
-                + distance.toFixed(1) + ' km'
-                + (quote.route_source === 'google_routes'
-                    ? ' · Google Maps road route'
-                    : ' · straight-line estimate')
-                + (quote.route_warning ? ' · ' + quote.route_warning : ''));
+            const deliverySequence = deliveryOrder.map(shop => shop.shop_name);
+            deliverySequence.push('Delivery address');
+            const deliveryRouteDistance = Number(quote.delivery_route_distance_km);
+            setRouteStatus(quote.delivery_route_polyline
+                ? 'Google Maps driving route: ' + deliverySequence.join(' → ')
+                    + (Number.isFinite(deliveryRouteDistance)
+                        ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
+                        : '')
+                    + '. The delivery partner’s starting location is not included.'
+                : (quote.delivery_route_warning
+                    || 'The delivery road route could not be calculated; no route line is shown.'));
             try {
                 await ensureGoogleMap();
                 clearRouteMap();
                 const bounds = new google.maps.LatLngBounds();
-                const points = (quote.route_points || []).map(point => ({
-                    lat: Number(point.latitude),
-                    lng: Number(point.longitude)
-                }));
-                if (quote.route_polyline && google.maps.geometry && google.maps.geometry.encoding) {
+                if (quote.delivery_route_polyline
+                    && google.maps.geometry
+                    && google.maps.geometry.encoding) {
                     routePolyline = new google.maps.Polyline({
-                        path: google.maps.geometry.encoding.decodePath(quote.route_polyline),
-                        geodesic: true,
-                        strokeColor: '#111111',
-                        strokeOpacity: 0.9,
-                        strokeWeight: 5,
-                        map: routeMap
-                    });
-                } else if (points.length > 1) {
-                    routePolyline = new google.maps.Polyline({
-                        path: points,
+                        path: google.maps.geometry.encoding.decodePath(quote.delivery_route_polyline),
                         geodesic: true,
                         strokeColor: '#111111',
                         strokeOpacity: 0.9,
@@ -1211,7 +1212,7 @@ $googleMapsMapIdJson = json_encode(
                         map: routeMap
                     });
                 }
-                shops.forEach(shop => {
+                deliveryOrder.forEach(shop => {
                     const position = {
                         lat: Number(shop.latitude),
                         lng: Number(shop.longitude)
@@ -1243,7 +1244,7 @@ $googleMapsMapIdJson = json_encode(
                 stops.querySelectorAll('button').forEach((button, index) => {
                     button.addEventListener('click', () => {
                         const marker = routeMarkers[index];
-                        if (marker) openShopInfo(shops[index], marker);
+                        if (marker) openShopInfo(deliveryOrder[index], marker);
                     });
                 });
             } catch (error) {

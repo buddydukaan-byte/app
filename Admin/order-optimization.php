@@ -100,7 +100,14 @@ try {
             if ($requestedItems === []) {
                 throw new InvalidArgumentException('Choose at least one product to simulate.');
             }
-            $simulation = OrderOptimization::simulate($pdo, $requestedItems, (float)$latitude, (float)$longitude);
+            $selectionConfig = StoreSelectionCriteria::get($pdo);
+            $simulation = OrderOptimization::simulate(
+                $pdo,
+                $requestedItems,
+                (float)$latitude,
+                (float)$longitude,
+                $selectionConfig
+            );
             OrderOptimization::recordHistory(
                 $pdo,
                 (int)$user['id'],

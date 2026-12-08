@@ -103,13 +103,14 @@ try {
         ];
     }
 
-    $optimizationSettings = OrderOptimization::settings($pdo);
     $selection = StoreSelectionCriteria::get($pdo);
+    $optimizationSettings = OrderOptimization::settings($pdo);
     $simulation = OrderOptimization::simulate(
         $pdo,
         $requestedItems,
         (float)$address['latitude'],
-        (float)$address['longitude']
+        (float)$address['longitude'],
+        $selection
     );
 
     $offersByIndex = [];
@@ -222,6 +223,9 @@ try {
         'route_warning' => $simulation['route_warning'] ?? null,
         'route_polyline' => $simulation['route_polyline'],
         'route_points' => $simulation['route_points'],
+        'delivery_route_warning' => $simulation['delivery_route_warning'] ?? null,
+        'delivery_route_polyline' => $simulation['delivery_route_polyline'],
+        'delivery_route_distance_km' => $simulation['delivery_route_distance_km'],
         'optimized_shop_order' => array_map('intval', $simulation['optimized_shop_order']),
         'optimized_shop_sequence' => $simulation['optimized_shop_sequence'],
         'offers' => $offers,
@@ -248,6 +252,9 @@ try {
         'route_warning' => $quote['route_warning'],
         'route_polyline' => $quote['route_polyline'],
         'route_points' => $quote['route_points'],
+        'delivery_route_warning' => $quote['delivery_route_warning'],
+        'delivery_route_polyline' => $quote['delivery_route_polyline'],
+        'delivery_route_distance_km' => $quote['delivery_route_distance_km'],
         'offers' => $quote['offers'],
         'shops' => $quote['shops'],
         'delivery_allocation' => $quote['delivery_allocation'],
