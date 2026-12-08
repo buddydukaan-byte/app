@@ -23,6 +23,20 @@ $higherTotal = StoreSelectionScorer::score(
 assert($lowerTotal['score'] < $higherTotal['score']);
 assert($lowerTotal['breakdown']['store_delivery_fee']['weight_percent'] === 50.0);
 
+$candidateA = ['product_price' => 10, 'route_cost' => 90];
+$candidateB = ['product_price' => 90, 'route_cost' => 10];
+$candidateScales = ['product_price' => 100, 'route_cost' => 100];
+$pricePriorityWeights = ['product_price' => 100, 'route_cost' => 0];
+$routePriorityWeights = ['product_price' => 0, 'route_cost' => 100];
+assert(
+    StoreSelectionScorer::score($candidateA, $pricePriorityWeights, $candidateScales)['score']
+    < StoreSelectionScorer::score($candidateB, $pricePriorityWeights, $candidateScales)['score']
+);
+assert(
+    StoreSelectionScorer::score($candidateB, $routePriorityWeights, $candidateScales)['score']
+    < StoreSelectionScorer::score($candidateA, $routePriorityWeights, $candidateScales)['score']
+);
+
 assert(StoreSelectionScorer::storeDeliveryFee(100, 25, 100) === 0.0);
 assert(StoreSelectionScorer::storeDeliveryFee(99.99, 25, 100) === 25.0);
 

@@ -224,7 +224,8 @@ final class OrderOptimization
         PDO $pdo,
         array $requestedItems,
         float $destinationLatitude,
-        float $destinationLongitude
+        float $destinationLongitude,
+        array $selectionConfig
     ): array
     {
         if ($requestedItems === [] || count($requestedItems) > 10
@@ -234,9 +235,11 @@ final class OrderOptimization
         }
 
         $settings = self::settings($pdo);
-        $selectionConfig = StoreSelectionCriteria::get($pdo);
-        $selectionWeights = $selectionConfig['criteria_weights'];
-        $selectionSettings = $selectionConfig['settings'];
+        $selectionWeights = $selectionConfig['criteria_weights'] ?? null;
+        $selectionSettings = $selectionConfig['settings'] ?? null;
+        if (!is_array($selectionWeights) || !is_array($selectionSettings)) {
+            throw new InvalidArgumentException('Store selection weights and settings are required to run the optimizer.');
+        }
         $lowMarginThreshold = null;
         foreach (self::marginRules($pdo) as $rule) {
             if ($rule['category'] === 'Low' && $rule['maximum_margin_percent'] !== null) {
@@ -375,13 +378,11 @@ final class OrderOptimization
         ];
 
         $best = null;
-        $singleShopBest = null;
         $evaluated = 0;
         $searchLimitReached = false;
         $search = function (int $index, array $chosen, array $shopIds) use (
             &$search,
             &$best,
-            &$singleShopBest,
             &$evaluated,
             &$searchLimitReached,
             $choices,
@@ -565,17 +566,8 @@ final class OrderOptimization
                     2
                 ),
             ];
-            if ($best === null
-                || $candidate['optimization_score'] < $best['optimization_score'] - 0.0001
-                || (abs($candidate['optimization_score'] - $best['optimization_score']) <= 0.0001
-                    && ($candidate['business_rule_penalty'] < $best['business_rule_penalty']
-                        || ($candidate['business_rule_penalty'] === $best['business_rule_penalty']
-                            && $candidate['total_cost'] < $best['total_cost'])))) {
+            if (self::candidateIsBetter($candidate, $best, $settings)) {
                 $best = $candidate;
-            }
-            if (count($shops) === 1
-                && ($singleShopBest === null || $economicTotal < $singleShopBest['total_cost'])) {
-                $singleShopBest = $candidate;
             }
         };
         $search(0, [], []);
@@ -585,10 +577,6 @@ final class OrderOptimization
         }
         if ($best === null) {
             throw new InvalidArgumentException('No combination satisfies the configured shop, distance, and delivery-cost limits.');
-        }
-        if ($singleShopBest !== null
-            && $singleShopBest['total_cost'] <= $best['total_cost'] + $settings['small_cost_difference']) {
-            $best = $singleShopBest;
         }
         $route = self::googleRoute($best['offers'], $destinationLatitude, $destinationLongitude);
         $routeWarning = null;
@@ -662,8 +650,183 @@ final class OrderOptimization
             $destinationLatitude,
             $destinationLongitude
         );
+        $deliveryRoute = self::googleDeliveryRoute(
+            $best['offers'],
+            $best['optimized_shop_order'],
+            $destinationLatitude,
+            $destinationLongitude
+        );
+        if (is_array($deliveryRoute) && isset($deliveryRoute['route_error'])) {
+            $best['delivery_route_warning'] = (string)$deliveryRoute['route_error'];
+            $best['delivery_route_polyline'] = null;
+            $best['delivery_route_distance_km'] = null;
+        } elseif ($deliveryRoute !== null) {
+            $best['delivery_route_polyline'] = $deliveryRoute['encoded_polyline'];
+            $best['delivery_route_distance_km'] = round($deliveryRoute['distance_meters'] / 1000, 2);
+            $best['delivery_route_source'] = 'google_routes';
+        } else {
+            $best['delivery_route_warning'] =
+                'Google Maps road routing is not configured; no road route line can be shown.';
+            $best['delivery_route_polyline'] = null;
+            $best['delivery_route_distance_km'] = null;
+        }
         $best['evaluated_combinations'] = $evaluated;
         return $best;
+    }
+
+    private static function candidateIsBetter(
+        array $candidate,
+        ?array $current,
+        array $settings
+    ): bool {
+        if ($current === null) {
+            return true;
+        }
+
+        $scoreDifference = $candidate['optimization_score'] - $current['optimization_score'];
+        if ($scoreDifference < -0.0001) {
+            return true;
+        }
+        if (abs($scoreDifference) > 0.0001) {
+            return false;
+        }
+
+        if ($candidate['shop_count'] !== $current['shop_count']) {
+            $singleShopCandidate = $candidate['shop_count'] === 1 ? $candidate : $current;
+            $multiShopCandidate = $candidate['shop_count'] === 1 ? $current : $candidate;
+            if ($singleShopCandidate['total_cost']
+                <= $multiShopCandidate['total_cost'] + $settings['small_cost_difference']) {
+                return $candidate['shop_count'] === 1;
+            }
+        }
+
+        if ($candidate['business_rule_penalty'] !== $current['business_rule_penalty']) {
+            return $candidate['business_rule_penalty'] < $current['business_rule_penalty'];
+        }
+
+        return $candidate['total_cost'] < $current['total_cost'];
+    }
+
+    private static function googleDeliveryRoute(
+        array $offers,
+        array $pickupOrder,
+        float $destinationLatitude,
+        float $destinationLongitude
+    ): ?array {
+        $apiKey = trim((string)($_ENV['GOOGLE_MAPS_API_KEY'] ?? ''));
+        if ($apiKey === '') {
+            return null;
+        }
+
+        $shopsById = [];
+        foreach ($offers as $offer) {
+            $shopId = (int)$offer['shop_id'];
+            if (!isset($shopsById[$shopId])) {
+                $shopsById[$shopId] = [
+                    'shop_id' => $shopId,
+                    'shop_name' => (string)$offer['shop_name'],
+                    'latitude' => (float)$offer['latitude'],
+                    'longitude' => (float)$offer['longitude'],
+                ];
+            }
+        }
+
+        $shops = [];
+        foreach (array_reverse($pickupOrder) as $shopId) {
+            if (!isset($shopsById[$shopId])) {
+                throw new RuntimeException('The delivery route references an unknown pickup store.');
+            }
+            $shops[] = $shopsById[$shopId];
+        }
+        if ($shops === []) {
+            throw new RuntimeException('A delivery route requires at least one pickup store.');
+        }
+
+        $toWaypoint = static function (float $latitude, float $longitude): array {
+            return [
+                'location' => [
+                    'latLng' => [
+                        'latitude' => $latitude,
+                        'longitude' => $longitude,
+                    ],
+                ],
+            ];
+        };
+        $body = [
+            'origin' => $toWaypoint($shops[0]['latitude'], $shops[0]['longitude']),
+            'destination' => $toWaypoint($destinationLatitude, $destinationLongitude),
+            'travelMode' => 'DRIVE',
+            'routingPreference' => 'TRAFFIC_AWARE',
+            'optimizeWaypointOrder' => false,
+        ];
+        if (count($shops) > 1) {
+            $body['intermediates'] = [];
+            foreach (array_slice($shops, 1) as $shop) {
+                $body['intermediates'][] = $toWaypoint($shop['latitude'], $shop['longitude']);
+            }
+        }
+
+        try {
+            $client = new \GuzzleHttp\Client(['connect_timeout' => 3, 'timeout' => 12]);
+            $response = $client->post(
+                'https://routes.googleapis.com/directions/v2:computeRoutes',
+                [
+                    'headers' => [
+                        'X-Goog-Api-Key' => $apiKey,
+                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.polyline.encodedPolyline',
+                        'Content-Type' => 'application/json',
+                    ],
+                    'json' => $body,
+                    'http_errors' => false,
+                ]
+            );
+            $status = $response->getStatusCode();
+            $responseBody = (string)$response->getBody();
+            if ($status < 200 || $status >= 300) {
+                self::logGoogleRouteFailure($status, $responseBody, 'delivery road route');
+                return ['route_error' => 'Google Maps could not calculate the delivery road route; no route line is shown.'];
+            }
+            $payload = json_decode($responseBody, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\GuzzleHttp\Exception\GuzzleException $exception) {
+            error_log('Google Routes delivery route request failed: ' . get_class($exception));
+            return ['route_error' => 'Google Maps road routing is unavailable; no route line is shown.'];
+        } catch (JsonException $exception) {
+            error_log('Google Routes returned invalid delivery route JSON.');
+            return ['route_error' => 'Google Maps returned an invalid delivery route; no route line is shown.'];
+        }
+
+        $route = $payload['routes'][0] ?? null;
+        $encodedPolyline = $route['polyline']['encodedPolyline'] ?? null;
+        if (!is_array($route) || !is_numeric($route['distanceMeters'] ?? null)
+            || !is_string($encodedPolyline) || $encodedPolyline === '') {
+            error_log('Google Routes response did not contain a usable delivery road route.');
+            return ['route_error' => 'Google Maps did not return a usable delivery road route; no route line is shown.'];
+        }
+
+        return [
+            'distance_meters' => (float)$route['distanceMeters'],
+            'encoded_polyline' => $encodedPolyline,
+        ];
+    }
+
+    private static function logGoogleRouteFailure(int $status, string $responseBody, string $routeType): void
+    {
+        $errorPayload = json_decode($responseBody, true);
+        $providerStatus = is_array($errorPayload)
+            ? (string)($errorPayload['error']['status'] ?? 'unknown')
+            : 'unknown';
+        $providerMessage = is_array($errorPayload)
+            ? (string)($errorPayload['error']['message'] ?? 'No provider message returned.')
+            : 'Google returned a non-JSON error response.';
+        $providerMessage = substr(
+            preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($providerMessage)) ?? '',
+            0,
+            300
+        );
+        error_log(
+            'Google Routes ' . $routeType . ' request failed; HTTP ' . $status
+            . ', status ' . $providerStatus . ': ' . $providerMessage
+        );
     }
 
     private static function googleRoute(array $offers, float $destinationLatitude, float $destinationLongitude): ?array
