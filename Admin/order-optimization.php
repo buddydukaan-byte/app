@@ -356,9 +356,9 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 <p><a href="store-selection.php">Open existing checkout store-selection criteria</a></p>
 
             <?php elseif ($section === 'route-optimization'): ?>
-                <p>When Google Maps Routes is configured, the optimizer returns a road route and pickup order. Otherwise it uses straight-line estimates. The customer location is currently used as the route start and end because a driver’s live starting location is not available during cart checkout.</p>
+                <p>The distance limit is measured one way from the farthest selected store to the customer. The farthest store is selected by straight-line distance; when Google Maps Routes is configured, its road distance is used for that store-to-customer leg. Otherwise the optimizer uses a straight-line estimate.</p>
                 <?php optimizationSettingsForm($csrf, [
-                    ['maximum_collection_distance_km', 'Maximum collection distance (km)'],
+                    ['maximum_collection_distance_km', 'Maximum store-to-customer distance (km)'],
                     ['estimated_travel_cost_per_km', 'Estimated travel cost per km (₹)'],
                     ['additional_store_cost', 'Estimated cost per additional pickup (₹)'],
                 ], $canManage); ?>
@@ -410,7 +410,7 @@ adminLayoutStart($adminAuth, $sections[$section][0]);
                 </form>
                 <?php if (is_array($simulation)): ?>
                     <h2>Recommended combination</h2>
-                    <div class="notice">Estimated total: ₹<?= number_format($simulation['total_cost'], 2) ?> · Product cost ₹<?= number_format($simulation['product_cost'], 2) ?> · Store delivery fees ₹<?= number_format($simulation['store_delivery_fees'], 2) ?> · Delivery expense ₹<?= number_format($simulation['delivery_expense'], 2) ?> · Route <?= number_format($simulation['route_distance_km'], 2) ?> km (<?= $simulation['route_source'] === 'google_routes' ? 'Google Maps road distance' : 'straight-line estimate' ?>)</div>
+                    <div class="notice">Estimated total: ₹<?= number_format($simulation['total_cost'], 2) ?> · Product cost ₹<?= number_format($simulation['product_cost'], 2) ?> · Store delivery fees ₹<?= number_format($simulation['store_delivery_fees'], 2) ?> · Delivery expense ₹<?= number_format($simulation['delivery_expense'], 2) ?> · Farthest store to customer <?= number_format($simulation['route_distance_km'], 2) ?> km (<?= $simulation['route_source'] === 'google_routes' ? 'Google Maps road distance' : 'straight-line estimate' ?>)</div>
                     <p class="muted">Collection order: <?= optimizationEscape(implode(' → ', $simulation['optimized_shop_sequence'])) ?></p>
                     <table><thead><tr><th>Product</th><th>Shop</th><th>Qty</th><th>Price</th></tr></thead><tbody>
                         <?php foreach ($simulation['offers'] as $offer): ?>

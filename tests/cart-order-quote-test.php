@@ -30,6 +30,13 @@ $settingsFingerprint = CartOrderQuote::settingsFingerprint(
     ['platform_fee' => 0],
     ['product_price' => 100]
 );
+$legacySettingsFingerprint = hash('sha256', json_encode([
+    'optimization' => ['maximum_shops' => 3],
+    'checkout' => ['platform_fee' => 0],
+    'criterion_weights' => ['product_price' => 100],
+], JSON_THROW_ON_ERROR));
+assert($settingsFingerprint !== $legacySettingsFingerprint);
+
 $changedWeightsFingerprint = CartOrderQuote::settingsFingerprint(
     ['maximum_shops' => 3],
     ['platform_fee' => 0],

@@ -528,6 +528,7 @@ $googleMapsMapIdJson = json_encode(
         .address-confirmation input { margin-top: 3px; accent-color: var(--green); }
         .route-card { margin-top: 18px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
         .route-card h2 { margin: 0 0 5px; font-size: 1.05rem; }
+        .route-note { margin: 0 0 12px; color: var(--muted); font-size: .84rem; line-height: 1.5; }
         .route-status { margin: 0 0 12px; color: var(--muted); font-size: .84rem; }
         .route-map { min-height: 320px; border-radius: 10px; overflow: hidden; background: #edf2ef; }
         .route-map[hidden] { display: none; }
@@ -820,9 +821,10 @@ $googleMapsMapIdJson = json_encode(
                         <?php endif; ?>
                     </section>
                     <section class="route-card" aria-labelledby="routeHeading">
-                        <h2 id="routeHeading">Pickup-to-door road route</h2>
+                        <h2 id="routeHeading">Farthest store to delivery address</h2>
+                        <p class="route-note">The distance and route line show the one-way trip from the selected store farthest from your address. All selected pickup stores are listed below.</p>
                         <p class="route-status" id="routeStatus" role="status" aria-live="polite">Choose a delivery address to calculate the route.</p>
-                        <div class="route-map" id="cartRouteMap" aria-label="Map showing the selected store pickup route"></div>
+                        <div class="route-map" id="cartRouteMap" aria-label="One-way route from the farthest selected store to the delivery address"></div>
                         <ol class="route-stops" id="routeStops" aria-label="Selected store pickup order"></ol>
                     </section>
                 </div>
@@ -1185,15 +1187,17 @@ $googleMapsMapIdJson = json_encode(
                 stops.appendChild(row);
             });
 
-            const deliverySequence = deliveryOrder.map(shop => shop.shop_name);
-            deliverySequence.push('Delivery address');
+            const routeStart = (quote.route_points || []).find(point => point.kind === 'shop');
+            const deliverySequence = [
+                routeStart ? routeStart.name : 'Farthest selected store',
+                'Delivery address'
+            ];
             const deliveryRouteDistance = Number(quote.delivery_route_distance_km);
             setRouteStatus(quote.delivery_route_polyline
-                ? 'Google Maps driving route: ' + deliverySequence.join(' → ')
+                ? 'Google Maps one-way driving route: ' + deliverySequence.join(' → ')
                     + (Number.isFinite(deliveryRouteDistance)
                         ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
                         : '')
-                    + '. The delivery partner’s starting location is not included.'
                 : (quote.delivery_route_warning
                     || 'The delivery road route could not be calculated; no route line is shown.'));
             try {

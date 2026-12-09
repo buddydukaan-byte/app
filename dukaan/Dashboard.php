@@ -445,6 +445,8 @@ $googleMapsApiKeyJson = json_encode(
         .form-group { display: flex; flex-direction: column; gap: 6px; }
         .form-group-full { grid-column: 1 / -1; }
         .form-group label { font-size: 13px; font-weight: 500; color: var(--text); }
+        .form-group label.featured-product-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+        .form-group label.featured-product-toggle input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }
         .form-group label .required { color: var(--error); }
         .form-group input, .form-group select {
             width: 100%; padding: 12px 14px; font-size: 14px; font-family: inherit;
@@ -1877,7 +1879,7 @@ $googleMapsApiKeyJson = json_encode(
                                                                 </select>
                                                             </div>
                                                             <div class="form-group form-group-full">
-                                                                <label for="is_featured" style="display:flex;align-items:center;gap:8px;">
+                                                                <label for="is_featured" class="featured-product-toggle">
                                                                     <input type="checkbox" id="is_featured" name="is_featured" value="1" required>
                                                                     <span>Featured product <span class="required">*</span></span>
                                                                 </label>

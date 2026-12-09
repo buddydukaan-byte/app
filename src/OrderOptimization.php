@@ -457,13 +457,18 @@ final class OrderOptimization
             }
             $shopOrder = self::nearestShopOrder($shops, $destinationLatitude, $destinationLongitude);
             $routeKm = 0.0;
-            $previous = [$destinationLatitude, $destinationLongitude];
-            foreach ($shopOrder as $shopId) {
-                $shop = $shops[$shopId]['offer'];
-                $routeKm += self::distanceKm($previous[0], $previous[1], $shop['latitude'], $shop['longitude']);
-                $previous = [$shop['latitude'], $shop['longitude']];
+            foreach ($shops as $shopData) {
+                $shop = $shopData['offer'];
+                $routeKm = max(
+                    $routeKm,
+                    self::distanceKm(
+                        $destinationLatitude,
+                        $destinationLongitude,
+                        $shop['latitude'],
+                        $shop['longitude']
+                    )
+                );
             }
-            $routeKm += self::distanceKm($previous[0], $previous[1], $destinationLatitude, $destinationLongitude);
             if ($routeKm > $settings['maximum_collection_distance_km']) {
                 return;
             }
@@ -578,7 +583,13 @@ final class OrderOptimization
         if ($best === null) {
             throw new InvalidArgumentException('No combination satisfies the configured shop, distance, and delivery-cost limits.');
         }
-        $route = self::googleRoute($best['offers'], $destinationLatitude, $destinationLongitude);
+        $farthestShop = self::farthestShop($best['offers'], $destinationLatitude, $destinationLongitude);
+        $route = self::googleRoute(
+            $best['offers'],
+            (int)$farthestShop['shop_id'],
+            $destinationLatitude,
+            $destinationLongitude
+        );
         $routeWarning = null;
         if (is_array($route) && isset($route['route_error'])) {
             $routeWarning = (string)$route['route_error'];
@@ -596,7 +607,7 @@ final class OrderOptimization
             );
             if ($actualRouteDistanceKm > $settings['maximum_collection_distance_km']
                 || $allocation['driver_payout'] > $settings['maximum_delivery_cost']) {
-                throw new InvalidArgumentException('The Google Maps route exceeds the configured collection-distance or delivery-cost limit.');
+                throw new InvalidArgumentException('The one-way route from the farthest selected store exceeds the configured distance or delivery-cost limit.');
             }
             $best['route_distance_km'] = round($actualRouteDistanceKm, 2);
             $best['delivery_expense'] = $allocation['driver_payout'];
@@ -646,27 +657,17 @@ final class OrderOptimization
         }
         $best['route_points'] = self::routePoints(
             $best['offers'],
-            $best['optimized_shop_order'],
+            (int)$farthestShop['shop_id'],
             $destinationLatitude,
             $destinationLongitude
         );
-        $deliveryRoute = self::googleDeliveryRoute(
-            $best['offers'],
-            $best['optimized_shop_order'],
-            $destinationLatitude,
-            $destinationLongitude
-        );
-        if (is_array($deliveryRoute) && isset($deliveryRoute['route_error'])) {
-            $best['delivery_route_warning'] = (string)$deliveryRoute['route_error'];
-            $best['delivery_route_polyline'] = null;
-            $best['delivery_route_distance_km'] = null;
-        } elseif ($deliveryRoute !== null) {
-            $best['delivery_route_polyline'] = $deliveryRoute['encoded_polyline'];
-            $best['delivery_route_distance_km'] = round($deliveryRoute['distance_meters'] / 1000, 2);
+        if ($best['route_polyline'] !== null) {
+            $best['delivery_route_polyline'] = $best['route_polyline'];
+            $best['delivery_route_distance_km'] = $best['route_distance_km'];
             $best['delivery_route_source'] = 'google_routes';
         } else {
-            $best['delivery_route_warning'] =
-                'Google Maps road routing is not configured; no road route line can be shown.';
+            $best['delivery_route_warning'] = $routeWarning
+                ?? 'Google Maps road routing is not configured; no road route line can be shown.';
             $best['delivery_route_polyline'] = null;
             $best['delivery_route_distance_km'] = null;
         }
@@ -707,130 +708,12 @@ final class OrderOptimization
         return $candidate['total_cost'] < $current['total_cost'];
     }
 
-    private static function googleDeliveryRoute(
+    private static function googleRoute(
         array $offers,
-        array $pickupOrder,
+        int $farthestShopId,
         float $destinationLatitude,
         float $destinationLongitude
     ): ?array {
-        $apiKey = trim((string)($_ENV['GOOGLE_MAPS_API_KEY'] ?? ''));
-        if ($apiKey === '') {
-            return null;
-        }
-
-        $shopsById = [];
-        foreach ($offers as $offer) {
-            $shopId = (int)$offer['shop_id'];
-            if (!isset($shopsById[$shopId])) {
-                $shopsById[$shopId] = [
-                    'shop_id' => $shopId,
-                    'shop_name' => (string)$offer['shop_name'],
-                    'latitude' => (float)$offer['latitude'],
-                    'longitude' => (float)$offer['longitude'],
-                ];
-            }
-        }
-
-        $shops = [];
-        foreach (array_reverse($pickupOrder) as $shopId) {
-            if (!isset($shopsById[$shopId])) {
-                throw new RuntimeException('The delivery route references an unknown pickup store.');
-            }
-            $shops[] = $shopsById[$shopId];
-        }
-        if ($shops === []) {
-            throw new RuntimeException('A delivery route requires at least one pickup store.');
-        }
-
-        $toWaypoint = static function (float $latitude, float $longitude): array {
-            return [
-                'location' => [
-                    'latLng' => [
-                        'latitude' => $latitude,
-                        'longitude' => $longitude,
-                    ],
-                ],
-            ];
-        };
-        $body = [
-            'origin' => $toWaypoint($shops[0]['latitude'], $shops[0]['longitude']),
-            'destination' => $toWaypoint($destinationLatitude, $destinationLongitude),
-            'travelMode' => 'DRIVE',
-            'routingPreference' => 'TRAFFIC_AWARE',
-            'optimizeWaypointOrder' => false,
-        ];
-        if (count($shops) > 1) {
-            $body['intermediates'] = [];
-            foreach (array_slice($shops, 1) as $shop) {
-                $body['intermediates'][] = $toWaypoint($shop['latitude'], $shop['longitude']);
-            }
-        }
-
-        try {
-            $client = new \GuzzleHttp\Client(['connect_timeout' => 3, 'timeout' => 12]);
-            $response = $client->post(
-                'https://routes.googleapis.com/directions/v2:computeRoutes',
-                [
-                    'headers' => [
-                        'X-Goog-Api-Key' => $apiKey,
-                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.polyline.encodedPolyline',
-                        'Content-Type' => 'application/json',
-                    ],
-                    'json' => $body,
-                    'http_errors' => false,
-                ]
-            );
-            $status = $response->getStatusCode();
-            $responseBody = (string)$response->getBody();
-            if ($status < 200 || $status >= 300) {
-                self::logGoogleRouteFailure($status, $responseBody, 'delivery road route');
-                return ['route_error' => 'Google Maps could not calculate the delivery road route; no route line is shown.'];
-            }
-            $payload = json_decode($responseBody, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\GuzzleHttp\Exception\GuzzleException $exception) {
-            error_log('Google Routes delivery route request failed: ' . get_class($exception));
-            return ['route_error' => 'Google Maps road routing is unavailable; no route line is shown.'];
-        } catch (JsonException $exception) {
-            error_log('Google Routes returned invalid delivery route JSON.');
-            return ['route_error' => 'Google Maps returned an invalid delivery route; no route line is shown.'];
-        }
-
-        $route = $payload['routes'][0] ?? null;
-        $encodedPolyline = $route['polyline']['encodedPolyline'] ?? null;
-        if (!is_array($route) || !is_numeric($route['distanceMeters'] ?? null)
-            || !is_string($encodedPolyline) || $encodedPolyline === '') {
-            error_log('Google Routes response did not contain a usable delivery road route.');
-            return ['route_error' => 'Google Maps did not return a usable delivery road route; no route line is shown.'];
-        }
-
-        return [
-            'distance_meters' => (float)$route['distanceMeters'],
-            'encoded_polyline' => $encodedPolyline,
-        ];
-    }
-
-    private static function logGoogleRouteFailure(int $status, string $responseBody, string $routeType): void
-    {
-        $errorPayload = json_decode($responseBody, true);
-        $providerStatus = is_array($errorPayload)
-            ? (string)($errorPayload['error']['status'] ?? 'unknown')
-            : 'unknown';
-        $providerMessage = is_array($errorPayload)
-            ? (string)($errorPayload['error']['message'] ?? 'No provider message returned.')
-            : 'Google returned a non-JSON error response.';
-        $providerMessage = substr(
-            preg_replace('/[\x00-\x1F\x7F]+/', ' ', strip_tags($providerMessage)) ?? '',
-            0,
-            300
-        );
-        error_log(
-            'Google Routes ' . $routeType . ' request failed; HTTP ' . $status
-            . ', status ' . $providerStatus . ': ' . $providerMessage
-        );
-    }
-
-    private static function googleRoute(array $offers, float $destinationLatitude, float $destinationLongitude): ?array
-    {
         $apiKey = trim((string)($_ENV['GOOGLE_MAPS_API_KEY'] ?? ''));
         if ($apiKey === '') {
             return null;
@@ -846,6 +729,18 @@ final class OrderOptimization
                 ];
             }
         }
+        if (!isset($shops[$farthestShopId])) {
+            throw new RuntimeException('The farthest selected store is missing from the route.');
+        }
+        $shopData = [];
+        foreach ($shops as $shopId => $shop) {
+            $shopData[$shopId] = ['offer' => $shop];
+        }
+        $shopOrder = self::nearestShopOrder($shopData, $destinationLatitude, $destinationLongitude);
+        $shopSequence = [];
+        foreach ($shopOrder as $shopId) {
+            $shopSequence[] = $shops[$shopId]['shop_name'];
+        }
         $customer = [
             'location' => [
                 'latLng' => [
@@ -854,24 +749,18 @@ final class OrderOptimization
                 ],
             ],
         ];
-        $intermediates = [];
-        foreach ($shops as $shop) {
-            $intermediates[] = [
+        $body = [
+            'origin' => [
                 'location' => [
                     'latLng' => [
-                        'latitude' => $shop['latitude'],
-                        'longitude' => $shop['longitude'],
+                        'latitude' => $shops[$farthestShopId]['latitude'],
+                        'longitude' => $shops[$farthestShopId]['longitude'],
                     ],
                 ],
-            ];
-        }
-        $body = [
-            'origin' => $customer,
+            ],
             'destination' => $customer,
-            'intermediates' => $intermediates,
             'travelMode' => 'DRIVE',
             'routingPreference' => 'TRAFFIC_AWARE',
-            'optimizeWaypointOrder' => count($intermediates) > 1,
         ];
         try {
             $client = new \GuzzleHttp\Client(['connect_timeout' => 3, 'timeout' => 12]);
@@ -880,7 +769,7 @@ final class OrderOptimization
                 [
                     'headers' => [
                         'X-Goog-Api-Key' => $apiKey,
-                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.optimizedIntermediateWaypointIndex,routes.polyline.encodedPolyline',
+                        'X-Goog-FieldMask' => 'routes.distanceMeters,routes.polyline.encodedPolyline',
                         'Content-Type' => 'application/json',
                     ],
                     'json' => $body,
@@ -927,34 +816,51 @@ final class OrderOptimization
         }
 
         $route = $payload['routes'][0] ?? null;
-        if (!is_array($route) || !is_numeric($route['distanceMeters'] ?? null)) {
+        $encodedPolyline = $route['polyline']['encodedPolyline'] ?? null;
+        if (!is_array($route) || !is_numeric($route['distanceMeters'] ?? null)
+            || !is_string($encodedPolyline) || $encodedPolyline === '') {
             error_log('Google Routes response did not contain a usable route.');
             return ['route_error' => 'Google Maps did not return a usable road route; the displayed route is a straight-line estimate.'];
-        }
-        $order = $route['optimizedIntermediateWaypointIndex'] ?? array_keys(array_values($shops));
-        if (!is_array($order) || count($order) !== count($shops)) {
-            error_log('Google Routes response contained an invalid pickup sequence.');
-            return ['route_error' => 'Google Maps returned an invalid pickup sequence; the displayed route is a straight-line estimate.'];
-        }
-        $shopList = array_values($shops);
-        $shopOrder = [];
-        $shopSequence = [];
-        foreach ($order as $index) {
-            if (!is_int($index) || !isset($shopList[$index])) {
-                error_log('Google Routes response contained an invalid pickup sequence.');
-                return ['route_error' => 'Google Maps returned an invalid pickup sequence; the displayed route is a straight-line estimate.'];
-            }
-            $shopOrder[] = $shopList[$index]['shop_id'];
-            $shopSequence[] = $shopList[$index]['shop_name'];
         }
         return [
             'distance_meters' => (float)$route['distanceMeters'],
             'shop_order' => $shopOrder,
             'shop_sequence' => $shopSequence,
-            'encoded_polyline' => is_string($route['polyline']['encodedPolyline'] ?? null)
-                ? $route['polyline']['encodedPolyline']
-                : null,
+            'farthest_shop_id' => $farthestShopId,
+            'encoded_polyline' => $encodedPolyline,
         ];
+    }
+
+    private static function farthestShop(
+        array $offers,
+        float $destinationLatitude,
+        float $destinationLongitude
+    ): array {
+        $farthestShop = null;
+        $farthestDistance = -1.0;
+        foreach ($offers as $offer) {
+            $distance = self::distanceKm(
+                $destinationLatitude,
+                $destinationLongitude,
+                (float)$offer['latitude'],
+                (float)$offer['longitude']
+            );
+            if ($distance > $farthestDistance) {
+                $farthestDistance = $distance;
+                $farthestShop = [
+                    'shop_id' => (int)$offer['shop_id'],
+                    'shop_name' => (string)$offer['shop_name'],
+                    'latitude' => (float)$offer['latitude'],
+                    'longitude' => (float)$offer['longitude'],
+                    'distance_km' => $distance,
+                ];
+            }
+        }
+        if ($farthestShop === null) {
+            throw new RuntimeException('A delivery route requires at least one selected store.');
+        }
+
+        return $farthestShop;
     }
 
     private static function nearestShopOrder(
@@ -996,41 +902,34 @@ final class OrderOptimization
 
     private static function routePoints(
         array $offers,
-        array $shopOrder,
+        int $farthestShopId,
         float $destinationLatitude,
         float $destinationLongitude
     ): array {
         $offersByShop = [];
         foreach ($offers as $offer) {
-            $offersByShop[(int)$offer['shop_id']] = $offer;
+            $shopId = (int)$offer['shop_id'];
+            if (!isset($offersByShop[$shopId])) {
+                $offersByShop[$shopId] = $offer;
+            }
         }
-        $points = [[
+        if (!isset($offersByShop[$farthestShopId])) {
+            throw new RuntimeException('The farthest selected store is missing from the route.');
+        }
+        $shop = $offersByShop[$farthestShopId];
+
+        return [[
+            'kind' => 'shop',
+            'shop_id' => $farthestShopId,
+            'name' => (string)$shop['shop_name'],
+            'latitude' => (float)$shop['latitude'],
+            'longitude' => (float)$shop['longitude'],
+        ], [
             'kind' => 'customer',
             'name' => 'Delivery address',
             'latitude' => $destinationLatitude,
             'longitude' => $destinationLongitude,
         ]];
-        foreach ($shopOrder as $shopId) {
-            if (!isset($offersByShop[$shopId])) {
-                continue;
-            }
-            $offer = $offersByShop[$shopId];
-            $points[] = [
-                'kind' => 'shop',
-                'shop_id' => (int)$shopId,
-                'name' => (string)$offer['shop_name'],
-                'latitude' => (float)$offer['latitude'],
-                'longitude' => (float)$offer['longitude'],
-            ];
-        }
-        $points[] = [
-            'kind' => 'customer',
-            'name' => 'Delivery address',
-            'latitude' => $destinationLatitude,
-            'longitude' => $destinationLongitude,
-        ];
-
-        return $points;
     }
 
     private static function distanceKm(float $lat1, float $lon1, float $lat2, float $lon2): float
