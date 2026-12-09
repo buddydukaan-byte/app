@@ -19,7 +19,7 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             .admin-menu summary { list-style: none; }
             .admin-menu summary::-webkit-details-marker { display: none; }
             .admin-menu summary.button { user-select: none; }
-            .admin-menu nav { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; display: flex; min-width: 230px; flex-direction: column; align-items: stretch; gap: 14px; padding: 16px; background: #fff; border: 1px solid #e1e9e2; border-radius: 12px; box-shadow: 0 8px 26px rgba(22, 50, 31, .12); }
+            .admin-menu nav { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; display: flex; width: 250px; min-width: 0; max-width: calc(100vw - 32px); max-height: calc(100vh - 110px); flex-direction: column; align-items: stretch; gap: 14px; overflow-y: auto; overflow-wrap: anywhere; padding: 16px; background: #fff; border: 1px solid #e1e9e2; border-radius: 12px; box-shadow: 0 8px 26px rgba(22, 50, 31, .12); }
             a { color: var(--primary-hover); font-weight: 650; }
             .admin-menu form { margin: 0; }
             button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 9px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
@@ -27,6 +27,14 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             button.danger { background: #a42b24; }
             main { max-width: 1040px; margin: 34px auto; padding: 0 18px; }
             .card { background: #fff; border: 1px solid #e1e9e2; border-radius: 14px; padding: 24px; margin-bottom: 18px; box-shadow: 0 8px 26px rgba(22, 50, 31, .05); }
+            .dashboard-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+            .dashboard-stat { display: flex; min-width: 0; min-height: 170px; flex-direction: column; align-items: flex-start; margin: 0; color: inherit; text-decoration: none; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+            .dashboard-stat:hover { border-color: var(--primary); box-shadow: 0 10px 28px rgba(22, 50, 31, .1); transform: translateY(-2px); text-decoration: none; }
+            .dashboard-stat:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+            .dashboard-stat-label { color: #647168; font-size: .9rem; font-weight: 650; }
+            .dashboard-stat-value { margin-top: 12px; font-size: 2rem; font-weight: 800; line-height: 1.1; }
+            .dashboard-stat-detail { margin-top: 9px; color: #647168; font-size: .86rem; }
+            .dashboard-stat-action { margin-top: auto; padding-top: 18px; color: var(--primary-hover); font-size: .85rem; font-weight: 700; }
             h1 { margin: 0 0 10px; font-size: 1.7rem; }
             h2 { margin: 0 0 14px; font-size: 1.15rem; }
             p { color: #647168; line-height: 1.55; }
@@ -43,7 +51,8 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             table { width: 100%; border-collapse: collapse; }
             th, td { padding: 11px 8px; border-bottom: 1px solid #e8eee9; text-align: left; vertical-align: top; }
             th { color: #46564b; font-size: .88rem; }
-            @media (max-width: 640px) { header { align-items: flex-start; flex-direction: column; } main { margin-top: 20px; } .card { padding: 18px; } table { display: block; overflow-x: auto; } }
+            @media (max-width: 640px) { header { align-items: center; flex-direction: row; gap: 12px; } header > strong { min-width: 0; } .admin-menu { flex: 0 0 auto; margin-left: auto; } main { margin-top: 20px; } .card { padding: 18px; } table { display: block; overflow-x: auto; } }
+            @media (max-width: 360px) { header { gap: 8px; padding-right: 14px; padding-left: 14px; } header > strong { font-size: .92rem; } .admin-menu summary.button { padding: 8px 11px; } }
         </style>
         <link rel="stylesheet" href="/cust/theme.css?v=4">
         <script src="/cust/theme.js?v=4" defer></script>
