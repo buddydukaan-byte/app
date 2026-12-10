@@ -165,6 +165,13 @@
             letter-spacing: -0.02em;
         }
 
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-shrink: 0;
+        }
+
         .logo-icon {
             width: 40px;
             height: 40px;
@@ -1068,6 +1075,12 @@
 
                 /* Tablet Portrait / Large Mobile (640px - 767px) */
         @media (max-width: 768px) {
+            .header-actions {
+                gap: 8px;
+            }
+            .header-actions .btn {
+                padding: 10px 14px;
+            }
             .nav-links {
                 position: fixed;
                 top: 72px;
@@ -1172,6 +1185,13 @@
                         width: 36px;
                         height: 36px;
                         font-size: 1rem;
+                    }
+                    .header-actions .btn {
+                        padding: 9px 12px;
+                        font-size: 0.8125rem;
+                    }
+                    .nav-links {
+                        top: 64px;
                     }
                     .btn {
                         padding: 10px 20px;
@@ -1294,6 +1314,22 @@
                     .logo-icon {
                         width: 32px;
                         height: 32px;
+                    }
+                    .logo-text {
+                        display: none;
+                    }
+                    .header-actions {
+                        gap: 6px;
+                    }
+                    .header-actions .btn {
+                        padding: 8px 10px;
+                        font-size: 0.75rem;
+                    }
+                    .mobile-menu-btn {
+                        padding: 6px;
+                    }
+                    .nav-links {
+                        top: 60px;
                     }
                     .btn {
                         padding: 10px 16px;
@@ -1563,7 +1599,7 @@
                         <path d="M21 20V8"></path>
                     </svg>
                 </span>
-                BuddyDukaan
+                <span class="logo-text">BuddyDukaan</span>
             </a>
 
             <nav role="navigation" aria-label="Main navigation">
@@ -1574,7 +1610,7 @@
                 </ul>
             </nav>
 
-            <div class="header-actions" style="display: flex; align-items: center; gap: 12px;">
+            <div class="header-actions">
                             <a href="/dukaan/login.php" class="btn btn-secondary">Sign In</a>
                             <a href="/dukaan/signup.php" class="btn btn-primary">Get Started Free</a>
                 <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle menu" aria-expanded="false" aria-controls="navLinks">

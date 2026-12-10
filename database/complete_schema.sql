@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS shops (
     min_order_amount DECIMAL(10, 2) DEFAULT 0,
     delivery_fee DECIMAL(10, 2) DEFAULT 0,
     free_delivery_above DECIMAL(10, 2) DEFAULT 0,
+    delivery_mode VARCHAR(20) NOT NULL DEFAULT 'buddydukaan'
+        CHECK (delivery_mode IN ('buddydukaan', 'self_delivery')),
     opening_time TIME DEFAULT '09:00',
     closing_time TIME DEFAULT '22:00',
     working_days INTEGER[] DEFAULT '{1,2,3,4,5,6,7}',
@@ -103,13 +105,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_name_lower
 -- Product catalog - shared products across stores (e.g., "Milk" under "Dairy Products")
 CREATE TABLE IF NOT EXISTS product_catalog (
     id BIGSERIAL PRIMARY KEY,
-    category_id BIGINT NOT NULL REFERENCES product_categories(id) ON DELETE RESTRICT,
+    product_category_id BIGINT NOT NULL REFERENCES product_categories(id) ON DELETE RESTRICT,
+    product_type_id BIGINT,
     name VARCHAR(255) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_category_name_lower
-    ON product_catalog (category_id, LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_category_type_name_lower
+    ON product_catalog (product_category_id, COALESCE(product_type_id, 0), LOWER(name));
 
 -- ============================================================
 -- PRODUCTS (store-specific listings)
@@ -122,12 +125,14 @@ CREATE TABLE IF NOT EXISTS products (
     user_id BIGINT NOT NULL,
     catalog_product_id BIGINT NOT NULL REFERENCES product_catalog(id) ON DELETE RESTRICT,
     category_id BIGINT NOT NULL REFERENCES product_categories(id) ON DELETE RESTRICT,
-    product_type_id BIGINT REFERENCES product_types(id) ON DELETE SET NULL,  -- NEW: links to product variant
+    product_type_id BIGINT,
     product_type VARCHAR(255),
+    variant_attributes JSONB NOT NULL DEFAULT '{}'::jsonb,
     name VARCHAR(255) NOT NULL,
     category VARCHAR(100) NOT NULL,
     description TEXT,
     price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    purchase_price NUMERIC(10, 2) CHECK (purchase_price IS NULL OR purchase_price >= 0),
     compare_at_price NUMERIC(10, 2) CHECK (compare_at_price IS NULL OR compare_at_price >= 0),
     stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
     unit VARCHAR(30) NOT NULL DEFAULT 'pcs',
@@ -141,6 +146,11 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS product_type VARCHAR(255);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS variant_attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(10, 2)
+        CHECK (purchase_price IS NULL OR purchase_price >= 0);
 ALTER TABLE products DROP CONSTRAINT IF EXISTS products_shop_catalog_unique;
 
 CREATE INDEX IF NOT EXISTS idx_products_shop_active
@@ -164,7 +174,7 @@ CREATE INDEX IF NOT EXISTS idx_products_product_type
 
 CREATE TABLE IF NOT EXISTS product_types (
     id BIGSERIAL PRIMARY KEY,
-    catalog_product_id BIGINT NOT NULL REFERENCES product_catalog(id) ON DELETE CASCADE,
+    product_category_id BIGINT NOT NULL REFERENCES product_categories(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
     description TEXT,
     brand VARCHAR(100),
@@ -177,14 +187,25 @@ CREATE TABLE IF NOT EXISTS product_types (
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    CONSTRAINT product_types_catalog_name_unique UNIQUE (catalog_product_id, LOWER(name))
+    CONSTRAINT product_types_category_name_unique UNIQUE (product_category_id, LOWER(name))
 );
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_product
-    ON product_types (catalog_product_id);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_product
+    ON product_types (product_category_id);
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_active
-    ON product_types (catalog_product_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_active
+    ON product_types (product_category_id, is_active);
+
+ALTER TABLE products
+    ADD CONSTRAINT products_product_type_id_fkey
+    FOREIGN KEY (product_type_id) REFERENCES product_types(id) ON DELETE SET NULL;
+
+ALTER TABLE product_catalog
+    ADD CONSTRAINT product_catalog_product_type_id_fkey
+    FOREIGN KEY (product_type_id) REFERENCES product_types(id) ON DELETE RESTRICT;
+
+CREATE INDEX IF NOT EXISTS idx_product_catalog_type
+    ON product_catalog (product_type_id);
 
 -- ============================================================
 -- STORE PRODUCT TYPES (store-specific pricing/inventory for variants)
@@ -249,5 +270,5 @@ COMMENT ON TABLE shop_operating_hours IS 'Store operating hours per day of week'
 COMMENT ON TABLE product_categories IS 'Product categories (e.g., Dairy Products, Beverages)';
 COMMENT ON TABLE product_catalog IS 'Shared product catalog across all stores (e.g., Milk, Bread)';
 COMMENT ON TABLE products IS 'Store-specific product listings with price, stock, images';
-COMMENT ON TABLE product_types IS 'Product variants/types under catalog products (e.g., Amul Cow Milk, Amul Buffalo Milk under Milk)';
+COMMENT ON TABLE product_types IS 'Product types under categories (e.g., Amul Cow Milk, Amul Buffalo Milk under Dairy)';
 COMMENT ON TABLE store_product_types IS 'Store-specific pricing and inventory for product types';

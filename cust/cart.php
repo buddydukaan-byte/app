@@ -3,6 +3,7 @@ session_start();
 require_once __DIR__ . '/../src/CustomerAuth.php';
 require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
 require_once __DIR__ . '/../src/OrderOptimization.php';
+require_once __DIR__ . '/../src/ShopDeliverySettings.php';
 
 if (empty($_SESSION['cust_order_csrf'])) {
     $_SESSION['cust_order_csrf'] = bin2hex(random_bytes(32));
@@ -27,6 +28,7 @@ if (!$customer) {
 }
 
 $pdo = $auth->getDbConnection();
+ShopDeliverySettings::ensureSchema($pdo);
 $selectionConfig = StoreSelectionCriteria::get($pdo);
 $optimizationSettings = OrderOptimization::settings($pdo);
 $selectionConfig['optimization_settings'] = $optimizationSettings;
@@ -106,7 +108,8 @@ if ($catalogIds !== []) {
         "SELECT p.id AS product_id, p.catalog_product_id, p.product_type, p.price,
                 p.unit, p.stock_quantity, s.id AS shop_id, s.name AS shop_name,
                 s.latitude, s.longitude,
-                s.delivery_fee, s.free_delivery_above, s.min_order_amount
+                s.delivery_fee, s.free_delivery_above, s.min_order_amount,
+                s.delivery_mode
          FROM products p
          JOIN shops s ON s.id = p.shop_id
          WHERE p.catalog_product_id IN ($placeholders)
@@ -125,6 +128,7 @@ if ($catalogIds !== []) {
         $offer['delivery_fee'] = (float)$offer['delivery_fee'];
         $offer['free_delivery_above'] = (float)$offer['free_delivery_above'];
         $offer['min_order_amount'] = (float)$offer['min_order_amount'];
+        $offer['delivery_mode'] = (string)($offer['delivery_mode'] ?? 'buddydukaan');
         $offer['stock_quantity'] = (int)$offer['stock_quantity'];
         $offer['product_id'] = (int)$offer['product_id'];
         $offer['shop_id'] = (int)$offer['shop_id'];
@@ -173,7 +177,8 @@ foreach ($cartRows as $cartRow) {
     }
     if ($selectedOfferId === null) {
         foreach ($offers as $offer) {
-            if ($offer['product_id'] === $cartRow['product_id']) {
+            if ($offer['product_id'] === $cartRow['product_id']
+                && $offer['delivery_mode'] === 'buddydukaan') {
                 $selectedOfferId = $offer['product_id'];
                 break;
             }
@@ -181,11 +186,22 @@ foreach ($cartRows as $cartRow) {
     }
     if ($selectedOfferId === null && $offers !== []) {
         usort($offers, static function (array $left, array $right): int {
+            $leftPlatform = $left['delivery_mode'] === 'buddydukaan' ? 0 : 1;
+            $rightPlatform = $right['delivery_mode'] === 'buddydukaan' ? 0 : 1;
             $leftCost = $left['price'] + $left['delivery_fee'];
             $rightCost = $right['price'] + $right['delivery_fee'];
-            return ($leftCost <=> $rightCost) ?: ($left['product_id'] <=> $right['product_id']);
+            return ($leftPlatform <=> $rightPlatform)
+                ?: ($leftCost <=> $rightCost)
+                ?: ($left['product_id'] <=> $right['product_id']);
         });
-        $selectedOfferId = $offers[0]['product_id'];
+        $automaticOffer = null;
+        foreach ($offers as $offer) {
+            if ($offer['delivery_mode'] === 'buddydukaan') {
+                $automaticOffer = $offer;
+                break;
+            }
+        }
+        $selectedOfferId = $automaticOffer['product_id'] ?? null;
     }
 
     $images = is_array($cartRow['images']) ? $cartRow['images'] : [];
@@ -509,6 +525,8 @@ $googleMapsMapIdJson = json_encode(
         .store-fee-row { padding: 10px 0; border-bottom: 1px solid #f0f3f0; font-size: .79rem; }
         .store-fee-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
         .store-items-detail { color: var(--muted); margin-top: 5px; line-height: 1.45; }
+        .delivery-section-label { margin: 14px 0 4px; color: var(--green-dark); font-size: .76rem; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }
+        .self-delivery-note { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fff6e8; color: #73521c; font-size: .73rem; line-height: 1.45; }
         .minimum-note { color: #925600; }
 
         .delivery-card {
@@ -957,6 +975,7 @@ $googleMapsMapIdJson = json_encode(
             elements.select.value = offer ? String(offer.product_id) : '';
             elements.price.textContent = offer ? offer.price.toFixed(2) : '—';
             elements.note.textContent = note || '';
+            elements.note.classList.toggle('self-delivery-note', Boolean(offer && offer.delivery_mode === 'self_delivery'));
         }
 
         function buildOfferOptions(item) {
@@ -982,7 +1001,8 @@ $googleMapsMapIdJson = json_encode(
             offers.forEach(offer => {
                 const option = document.createElement('option');
                 option.value = String(offer.product_id);
-                option.textContent = offer.shop_name + ' · ' + currency.format(offer.price);
+                option.textContent = offer.shop_name + ' · ' + currency.format(offer.price)
+                    + (offer.delivery_mode === 'self_delivery' ? ' · Shop delivery' : ' · BuddyDukaan delivery');
                 elements.select.appendChild(option);
             });
             const current = getOffer(item, item.selected_offer_id);
@@ -1039,6 +1059,8 @@ $googleMapsMapIdJson = json_encode(
                 document.getElementById('handlingTotal').textContent = currency.format(deliveryQuote.handling_fee);
                 document.getElementById('storeDeliveryTotal').textContent =
                     currency.format(deliveryQuote.store_delivery_fees);
+                document.getElementById('storeDeliveryRow').hidden =
+                    Number(deliveryQuote.store_delivery_fees) <= 0;
                 document.getElementById('platformFee').textContent = currency.format(deliveryQuote.platform_fee);
                 document.getElementById('orderTotal').textContent = currency.format(deliveryQuote.total);
                 const surcharge = Number(deliveryQuote.selected_store_surcharge) || 0;
@@ -1072,20 +1094,29 @@ $googleMapsMapIdJson = json_encode(
         function renderStoreBreakdown(shops) {
             const breakdown = document.getElementById('storeBreakdown');
             breakdown.replaceChildren();
-            const deliveryOrder = [...shops].reverse().map((shop, index) => ({
-                ...shop,
-                pickup_order: index + 1
-            }));
-            deliveryOrder.forEach(shop => {
+            const platformShops = shops.filter(shop => shop.delivery_mode !== 'self_delivery');
+            const selfDeliveryShops = shops.filter(shop => shop.delivery_mode === 'self_delivery');
+
+            const appendSection = (label, sectionShops, isSelfDelivery) => {
+                if (sectionShops.length === 0) return;
+                const heading = document.createElement('div');
+                heading.className = 'delivery-section-label';
+                heading.textContent = label;
+                breakdown.appendChild(heading);
+                sectionShops.forEach((shop, index) => {
                 const row = document.createElement('div');
                 row.className = 'store-fee-row';
                 const head = document.createElement('div');
                 head.className = 'store-fee-head';
                 const name = document.createElement('span');
-                name.textContent = 'Pickup ' + shop.pickup_order + ': ' + shop.shop_name;
+                name.textContent = isSelfDelivery
+                    ? shop.shop_name + ' · Shop delivery'
+                    : 'Pickup ' + (shop.pickup_order || index + 1) + ': ' + shop.shop_name;
                 const count = document.createElement('span');
-                count.textContent = (shop.items || []).length + ' item'
-                    + ((shop.items || []).length === 1 ? '' : 's');
+                count.textContent = isSelfDelivery
+                    ? currency.format(Number(shop.self_delivery_fee) || 0) + ' delivery'
+                    : (shop.items || []).length + ' item'
+                        + ((shop.items || []).length === 1 ? '' : 's');
                 head.append(name, count);
                 const detail = document.createElement('div');
                 detail.className = 'store-items-detail';
@@ -1094,8 +1125,21 @@ $googleMapsMapIdJson = json_encode(
                 ).join(', ');
                 detail.textContent = itemsText;
                 row.append(head, detail);
+                if (isSelfDelivery) {
+                    const note = document.createElement('div');
+                    note.className = 'self-delivery-note';
+                    note.textContent = shop.minimum_order_met
+                        ? 'This shopkeeper will deliver the products. Contact the shopkeeper for delivery concerns.'
+                        : 'Minimum order of ' + currency.format(Number(shop.minimum_order_amount) || 0)
+                            + ' is not met for this shop-delivery section.';
+                    row.appendChild(note);
+                }
                 breakdown.appendChild(row);
-            });
+                });
+            };
+
+            appendSection('BuddyDukaan delivery', platformShops, false);
+            appendSection('Shopkeeper delivery', selfDeliveryShops, true);
         }
 
         function setRouteStatus(message, isError = false) {
@@ -1218,7 +1262,7 @@ $googleMapsMapIdJson = json_encode(
         }
 
         async function renderRoute(quote) {
-            const shops = quote.shops || [];
+            const shops = (quote.shops || []).filter(shop => shop.delivery_mode !== 'self_delivery');
             const deliveryOrder = [...shops].reverse().map((shop, index) => ({
                 ...shop,
                 pickup_order: index + 1
@@ -1243,7 +1287,9 @@ $googleMapsMapIdJson = json_encode(
             const routeDistanceLabel = Number.isFinite(deliveryRouteDistance)
                 ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
                 : '';
-            setRouteStatus(quote.delivery_route_polyline
+            setRouteStatus(shops.length === 0
+                ? 'No BuddyDukaan route is required. Shopkeeper-delivery products are listed separately below.'
+                : quote.delivery_route_polyline
                 ? 'Google Maps driving route: ' + deliverySequence.join(' → ') + routeDistanceLabel
                 : (quote.delivery_route_warning
                     || 'The road route could not be calculated.')
@@ -1345,7 +1391,9 @@ $googleMapsMapIdJson = json_encode(
                         ? Number(offer.shop_id)
                         : item.customer_selected_shop_id;
                     setSelectedOffer(item, getOffer(item, offer.product_id), offer.customer_selected
-                        ? 'Your requested store · ' + offer.shop_name
+                        ? (offer.delivery_mode === 'self_delivery'
+                            ? 'Shopkeeper will deliver this product. Contact the shopkeeper for any concern.'
+                            : 'Your requested store · ' + offer.shop_name)
                         : 'App recommendation · ' + offer.shop_name);
                     const elements = cartItemElements.get(item.product_id);
                     elements.preferenceButton.hidden = !item.customer_selected_shop_id;
@@ -1444,7 +1492,10 @@ $googleMapsMapIdJson = json_encode(
                 try {
                     await saveStorePreference(item, offer, true);
                     elements.preferenceButton.hidden = false;
-                    elements.note.textContent = 'Requested store · ' + offer.shop_name;
+                    elements.note.textContent = offer.delivery_mode === 'self_delivery'
+                        ? 'Shopkeeper will deliver this product. Contact the shopkeeper for any concern.'
+                        : 'Requested store · ' + offer.shop_name;
+                    elements.note.classList.toggle('self-delivery-note', offer.delivery_mode === 'self_delivery');
                     await refreshOptimization();
                 } catch (error) {
                     setAddressStatus(error.message || 'Could not save your store preference.', true);

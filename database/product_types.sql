@@ -3,10 +3,10 @@
 -- Idempotent: safe to re-execute multiple times
 
 -- Product types/variants table
--- Stores variations of catalog products (e.g., "Amul Cow Milk", "Amul Buffalo Milk" under "Milk")
+-- Stores product types under categories (e.g., "Amul Cow Milk", "Amul Buffalo Milk" under "Dairy")
 CREATE TABLE IF NOT EXISTS product_types (
     id BIGSERIAL PRIMARY KEY,
-    catalog_product_id BIGINT NOT NULL REFERENCES product_catalog(id) ON DELETE CASCADE,
+    product_category_id BIGINT NOT NULL REFERENCES product_categories(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
     description TEXT,
     brand VARCHAR(100),
@@ -19,14 +19,14 @@ CREATE TABLE IF NOT EXISTS product_types (
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    CONSTRAINT product_types_catalog_name_unique UNIQUE (catalog_product_id, LOWER(name))
+    CONSTRAINT product_types_category_name_unique UNIQUE (product_category_id, LOWER(name))
 );
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_product
-    ON product_types (catalog_product_id);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_product
+    ON product_types (product_category_id);
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_active
-    ON product_types (catalog_product_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_active
+    ON product_types (product_category_id, is_active);
 
 -- Store-specific product type inventory/pricing
 -- Allows each store to have custom pricing and stock for each product type
@@ -68,5 +68,5 @@ CREATE TRIGGER update_product_types_updated_at BEFORE UPDATE ON product_types FO
 DROP TRIGGER IF EXISTS update_store_product_types_updated_at ON store_product_types;
 CREATE TRIGGER update_store_product_types_updated_at BEFORE UPDATE ON store_product_types FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
-COMMENT ON TABLE product_types IS 'Product variants/types under catalog products (e.g., Amul Cow Milk, Amul Buffalo Milk under Milk)';
+COMMENT ON TABLE product_types IS 'Product types under categories (e.g., Amul Cow Milk, Amul Buffalo Milk under Dairy)';
 COMMENT ON TABLE store_product_types IS 'Store-specific pricing and inventory for product types';

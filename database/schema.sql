@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS shops (
     min_order_amount DECIMAL(10, 2) DEFAULT 0,
     delivery_fee DECIMAL(10, 2) DEFAULT 0,
     free_delivery_above DECIMAL(10, 2) DEFAULT 0,
+    delivery_mode VARCHAR(20) NOT NULL DEFAULT 'buddydukaan'
+        CHECK (delivery_mode IN ('buddydukaan', 'self_delivery')),
     opening_time TIME DEFAULT '09:00',
     closing_time TIME DEFAULT '22:00',
     working_days INTEGER[] DEFAULT '{1,2,3,4,5,6,7}',

@@ -28,6 +28,7 @@ try {
                 COALESCE(allocation.delivery_contribution, 0) AS delivery_contribution,
                 COALESCE(allocation.store_delivery_fee, 0) AS store_delivery_fee,
                 allocation.customer_selected,
+                allocation.delivery_mode,
                 item.product_name, item.product_type, item.unit, item.quantity,
                 item.unit_price, item.line_total
          FROM customer_order_items AS item
@@ -58,6 +59,7 @@ try {
                     [true, 1, '1', 't', 'true'],
                     true
                 ),
+                'delivery_mode' => (string)($row['delivery_mode'] ?? 'buddydukaan'),
                 'items' => [],
             ];
         }
@@ -132,7 +134,11 @@ function shopOrderEscape($value): string
                             <h2><?= shopOrderEscape($order['reference']) ?></h2>
                             <div class="muted"><?= shopOrderEscape(date('M j, Y, g:i A', strtotime($order['created_at']))) ?></div>
                         </div>
-                        <span class="chip"><?= shopOrderEscape(ucwords(str_replace('_', ' ', $order['tracking_status'] ?? $order['status']))) ?></span>
+                        <span class="chip">
+                            <?= shopOrderEscape($order['delivery_mode'] === 'self_delivery'
+                                ? 'Shopkeeper delivery'
+                                : ucwords(str_replace('_', ' ', $order['tracking_status'] ?? $order['status']))) ?>
+                        </span>
                     </div>
                     <?php if ($order['customer_selected']): ?>
                         <p class="help">The customer requested this store for at least one product.</p>

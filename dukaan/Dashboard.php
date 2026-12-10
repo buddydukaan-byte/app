@@ -6,11 +6,14 @@ if (empty($_SESSION['user_id'])) {
     header('Location: login.php');
     exit;
 }
+require_once __DIR__ . '/../src/Auth.php';
+require_once __DIR__ . '/../src/ShopDeliverySettings.php';
+require_once __DIR__ . '/../src/ProductCategoryConfig.php';
+$auth = new Auth();
+ShopDeliverySettings::ensureSchema($auth->getDbConnection());
 
 // Handle store switching
 if (isset($_GET['switch_store']) && is_numeric($_GET['switch_store'])) {
-    require_once __DIR__ . '/../src/Auth.php';
-    $auth = new Auth();
     $shop = $auth->getShopById((int)$_GET['switch_store'], $_SESSION['user_id']);
     if ($shop) {
         $_SESSION['current_shop_id'] = $shop['id'];
@@ -29,8 +32,6 @@ if (isset($_GET['switch_store']) && is_numeric($_GET['switch_store'])) {
 
 // Handle new store creation
 if (isset($_POST['create_store']) && !empty($_POST['new_store_name'])) {
-    require_once __DIR__ . '/../src/Auth.php';
-    $auth = new Auth();
     $shopData = [
         'name' => $_POST['new_store_name'],
         'category' => $_POST['new_store_category'] ?? 'grocery',
@@ -62,9 +63,7 @@ if (isset($_POST['create_store']) && !empty($_POST['new_store_name'])) {
 }
 
 // Fetch all shops for the user
-require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/StoreUrl.php';
-$auth = new Auth();
 $allShops = $auth->getShopsByUserId($_SESSION['user_id']);
 
 // Get the current shop from the session, or fall back to the user's first shop.
@@ -97,6 +96,26 @@ $shopEstablishedYear = $shopData['established_year'] ?? $_SESSION['shop_establis
 $shopSlug = $shopData['slug'] ?? $_SESSION['shop_slug'] ?? '';
 $storeIsOnline = in_array($shopData['is_online'] ?? false, [true, 1, '1', 't', 'true'], true);
 $storePublicUrl = $shopData && $shopSlug ? getPublicStoreUrl($shopSlug) : '';
+$deliveryMode = ($shopData['delivery_mode'] ?? 'buddydukaan') === 'self_delivery'
+    ? 'self_delivery'
+    : 'buddydukaan';
+$deliveryRadiusKm = (int)($shopData['delivery_radius_km'] ?? 5);
+$minimumOrderAmount = (float)($shopData['min_order_amount'] ?? 0);
+$storeDeliveryFee = (float)($shopData['delivery_fee'] ?? 0);
+$freeDeliveryAbove = (float)($shopData['free_delivery_above'] ?? 0);
+$productCategories = $auth->getDbConnection()->query(
+    'SELECT id, name FROM product_categories ORDER BY LOWER(name), id'
+)->fetchAll(PDO::FETCH_ASSOC);
+foreach ($productCategories as &$productCategory) {
+    $productCategory['variant_fields'] = ProductCategoryConfig::fields(
+        (string)$productCategory['name']
+    );
+}
+unset($productCategory);
+$productCategoriesJson = json_encode(
+    $productCategories,
+    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
+);
 
 // Operating hours from database
 $operatingHours = [];
@@ -398,6 +417,19 @@ $googleMapsApiKeyJson = json_encode(
         .sub-tab-item.active { color: var(--primary); border-bottom-color: var(--primary); background: var(--primary-light); }
         .sub-tab-panel { display: none; }
         .sub-tab-panel.active { display: block; }
+        .delivery-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .delivery-mode-option { display: block; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+        .delivery-mode-option:has(input:checked) { border-color: var(--primary); background: var(--primary-light); }
+        .delivery-mode-option input { margin-right: 8px; }
+        .delivery-mode-option strong { display: inline; }
+        .delivery-mode-option p { margin: 6px 0 0 24px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+        .delivery-settings-actions { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+        .delivery-settings-status { color: var(--text-muted); font-size: 13px; }
+        #self-delivery-fields[hidden] { display: none; }
+        @media (max-width: 640px) {
+            .delivery-mode-options { grid-template-columns: 1fr; }
+            .delivery-settings-actions { align-items: stretch; flex-direction: column; }
+        }
 
         /* Stats cards */
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 32px; }
@@ -448,6 +480,22 @@ $googleMapsApiKeyJson = json_encode(
         .form-group label.featured-product-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
         .form-group label.featured-product-toggle input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }
         .form-group label .required { color: var(--error); }
+        .category-variant-fields { grid-column: 1 / -1; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+        .category-variant-fields h4 { margin: 0 0 12px; font-size: 14px; }
+        .category-variant-fields .form-grid { margin: 0; }
+        .product-type-control-row { display: flex; align-items: stretch; gap: 8px; }
+        .product-type-control-row .searchable-dropdown { flex: 1; min-width: 0; }
+        .save-product-type-btn { flex: 0 0 auto; align-self: flex-start; min-height: 42px; }
+        .product-type-help { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+        .product-variants-section { grid-column: 1 / -1; }
+        .product-variants-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+        .product-variants-heading h4 { margin: 0; font-size: 14px; }
+        .product-variant-list { display: grid; gap: 12px; }
+        .product-variant-row { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+        .product-variant-row-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+        .product-variant-row-heading strong { font-size: 13px; }
+        .product-variant-row .form-grid { margin: 0; }
+        .product-variant-remove { padding: 6px 10px; color: var(--error); border-color: var(--error); }
         .form-group input, .form-group select {
             width: 100%; padding: 12px 14px; font-size: 14px; font-family: inherit;
             border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -952,7 +1000,7 @@ $googleMapsApiKeyJson = json_encode(
                                 <h3 class="card-title">Products</h3>
                                             <div style="display: flex; gap: 12px;">
                                                 <button class="btn-primary" onclick="openAddProductModal()">Add Product</button>
-                                                <button class="btn-secondary" style="background: var(--bg); color: var(--text); border: 1px solid var(--border);" onclick="importProducts()">Import CSV</button>
+                                                <button class="btn-secondary" style="background: var(--bg); color: var(--text); border: 1px solid var(--border);" onclick="importProducts()">Import Excel</button>
                                             </div>
                             </div>
                             
@@ -1005,79 +1053,50 @@ $googleMapsApiKeyJson = json_encode(
                     <?php elseif ($activeSubTab === 'delivery-settings'): ?>
                         <div class="sub-tab-panel active" id="sub-delivery-settings">
                             <div class="card">
-                                            <h3 class="card-title">Delivery Configuration</h3>
-                                            <div class="form-grid">
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" id="delivery_enabled" name="delivery_enabled" value="1" style="margin-right: 8px;">
-                                                        Enable Delivery Service
-                                                    </label>
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="delivery_radius">Delivery Radius (km)</label>
-                                                    <input type="number" id="delivery_radius" name="delivery_radius" min="1" max="50" value="5" step="1" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="min_order_value">Minimum Order Value (₹)</label>
-                                                    <input type="number" id="min_order_value" name="min_order_value" min="0" value="100" step="50" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="delivery_fee">Delivery Fee (₹)</label>
-                                                    <input type="number" id="delivery_fee" name="delivery_fee" min="0" value="30" step="5" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="free_delivery_threshold">Free Delivery Above (₹)</label>
-                                                    <input type="number" id="free_delivery_threshold" name="free_delivery_threshold" min="0" value="500" step="50" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
-                                                </div>
-                                                <div class="form-group">
-                                                    <label for="estimated_time">Estimated Delivery Time (minutes)</label>
-                                                    <input type="number" id="estimated_time" name="estimated_time" min="15" max="120" value="30" step="5" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
-                                                </div>
-                                </div>
-                                        </div>
+                                <h3 class="card-title">Who delivers your products?</h3>
+                                <p style="color: var(--text-muted); margin-bottom: 20px;">
+                                    Choose whether BuddyDukaan manages delivery or your store handles it directly.
+                                </p>
+                                <form id="delivery-settings-form">
+                                    <input type="hidden" name="shop_id" value="<?= $currentShopId !== null ? (int)$currentShopId : '' ?>">
+                                    <div class="delivery-mode-options">
+                                        <label class="delivery-mode-option">
+                                            <input type="radio" name="delivery_mode" value="buddydukaan" <?= $deliveryMode === 'buddydukaan' ? 'checked' : '' ?>>
+                                            <strong>BuddyDukaan delivery</strong>
+                                            <p>Use the delivery rules configured by the Admin portal, including routing and delivery partner assignment.</p>
+                                        </label>
+                                        <label class="delivery-mode-option">
+                                            <input type="radio" name="delivery_mode" value="self_delivery" <?= $deliveryMode === 'self_delivery' ? 'checked' : '' ?>>
+                                            <strong>Deliver by my store</strong>
+                                            <p>Customers can choose this store explicitly. Your store is responsible for fulfilment and customer support.</p>
+                                        </label>
+                                    </div>
 
-                                        <div class="card" style="margin-top: 24px;">
-                                            <h3 class="card-title">Delivery Zones</h3>
-                                            <p style="color: var(--text-muted); margin-bottom: 16px;">Define specific areas you deliver to with custom rates</p>
-                                            <button class="btn-primary" style="margin-bottom: 16px;" onclick="addDeliveryZone()">Add Delivery Zone</button>
-                                            <div id="delivery-zones-list">
-                                                <div style="padding: 32px; text-align: center; color: var(--text-muted); border: 2px dashed var(--border); border-radius: var(--radius);">
-                                                    <p>No delivery zones configured</p>
-                                                    <p style="font-size: 13px; margin-top: 8px;">Click "Add Delivery Zone" to define your first zone</p>
-                                                </div>
-                                </div>
+                                    <div id="self-delivery-fields" class="form-grid" style="margin-top: 24px;" <?= $deliveryMode === 'buddydukaan' ? 'hidden' : '' ?>>
+                                        <div class="form-group">
+                                            <label for="delivery_radius_km">Delivery Radius (km)</label>
+                                            <input type="number" id="delivery_radius_km" name="delivery_radius_km" min="1" max="50" value="<?= (int)$deliveryRadiusKm ?>" step="1">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="min_order_amount">Minimum Order Value (₹)</label>
+                                            <input type="number" id="min_order_amount" name="min_order_amount" min="0" value="<?= number_format($minimumOrderAmount, 2, '.', '') ?>" step="0.01">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="delivery_fee">Delivery Fee (₹)</label>
+                                            <input type="number" id="delivery_fee" name="delivery_fee" min="0" value="<?= number_format($storeDeliveryFee, 2, '.', '') ?>" step="0.01">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="free_delivery_above">Free Delivery Above (₹)</label>
+                                            <input type="number" id="free_delivery_above" name="free_delivery_above" min="0" value="<?= number_format($freeDeliveryAbove, 2, '.', '') ?>" step="0.01">
+                                        </div>
+                                    </div>
+
+                                    <div class="delivery-settings-actions">
+                                        <button type="submit" class="btn-primary" id="delivery-settings-save">Save delivery settings</button>
+                                        <span id="delivery-settings-status" class="delivery-settings-status" role="status" aria-live="polite"></span>
+                                    </div>
+                                </form>
                             </div>
-
-                                        <div class="card" style="margin-top: 24px;">
-                                            <h3 class="card-title">Delivery Partners</h3>
-                                            <div class="form-grid">
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" name="dunzo_enabled" value="1" style="margin-right: 8px;"> Dunzo
-                                                    </label>
-                                                </div>
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" name="zepto_enabled" value="1" style="margin-right: 8px;"> Zepto
-                                                    </label>
-                                                </div>
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" name="blinkit_enabled" value="1" style="margin-right: 8px;"> Blinkit
-                                                    </label>
-                                                </div>
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" name="swiggy_enabled" value="1" style="margin-right: 8px;"> Swiggy Instamart
-                                                    </label>
-                                                </div>
-                                                <div class="form-group form-group-full">
-                                                    <label>
-                                                        <input type="checkbox" name="own_fleet_enabled" value="1" style="margin-right: 8px;"> Own Fleet
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        </div>
                         </div>
 
                     <?php elseif ($activeSubTab === 'payments-settings'): ?>
@@ -1759,14 +1778,120 @@ $googleMapsApiKeyJson = json_encode(
                                     }
 
                                     function importProducts() {
-                                        alert('CSV Import feature coming soon!');
+                                        const modal = document.createElement('div');
+                                        modal.className = 'modal-overlay active';
+                                        modal.innerHTML = `
+                                            <div class="modal">
+                                                <div class="modal-header">
+                                                    <h3 class="modal-title">Import Products from Excel</h3>
+                                                    <button class="modal-close" type="button" onclick="closeModal(this)" aria-label="Close">×</button>
+                                                </div>
+                                                <div class="modal-body">
+                                                    <p style="color: var(--text-muted); line-height: 1.6;">
+                                                        Upload an Excel workbook with up to 500 products. Existing product variants in this store will be updated.
+                                                    </p>
+                                                    <form id="import-products-form">
+                                                        <div class="form-group">
+                                                            <label for="product_import_category">Category <span class="required">*</span></label>
+                                                            <select id="product_import_category" name="category_id" required>
+                                                                <option value="">Select a category</option>
+                                                            </select>
+                                                        </div>
+                                                        <p style="margin: 12px 0 18px;">
+                                                            <a id="product-import-template-link" href="#" download aria-disabled="true">Select a category to download its Excel template</a>
+                                                        </p>
+                                                        <div class="form-group">
+                                                            <label for="product_xlsx_file">Excel file <span class="required">*</span></label>
+                                                            <input type="file" id="product_xlsx_file" name="xlsx_file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                                                        </div>
+                                                        <p id="import-products-status" role="status" aria-live="polite" style="color: var(--text-muted); font-size: 13px;"></p>
+                                                    </form>
+                                                </div>
+                                                <div class="modal-footer">
+                                                    <button type="button" class="btn-secondary" onclick="closeModal(this)">Cancel</button>
+                                                    <button type="button" class="btn-primary" id="import-products-submit">Import Products</button>
+                                                </div>
+                                            </div>
+                                        `;
+                                        document.body.appendChild(modal);
+
+                                        const submitButton = modal.querySelector('#import-products-submit');
+                                        const categorySelect = modal.querySelector('#product_import_category');
+                                        const templateLink = modal.querySelector('#product-import-template-link');
+                                        fetch('api/products.php?action=options', {
+                                            headers: { 'Accept': 'application/json' }
+                                        })
+                                            .then(response => response.json())
+                                            .then(result => {
+                                                if (!result.success) throw new Error(result.message || 'Could not load categories.');
+                                                result.categories.forEach(category => {
+                                                    const option = document.createElement('option');
+                                                    option.value = String(category.id);
+                                                    option.textContent = category.name;
+                                                    categorySelect.appendChild(option);
+                                                });
+                                            })
+                                            .catch(error => {
+                                                modal.querySelector('#import-products-status').textContent = error.message;
+                                                modal.querySelector('#import-products-status').style.color = 'var(--error)';
+                                            });
+                                        categorySelect.addEventListener('change', () => {
+                                            if (!categorySelect.value) {
+                                                templateLink.href = '#';
+                                                templateLink.setAttribute('aria-disabled', 'true');
+                                                templateLink.textContent = 'Select a category to download its Excel template';
+                                                return;
+                                            }
+                                            templateLink.href = 'api/products.php?action=template&category_id=' + encodeURIComponent(categorySelect.value);
+                                            templateLink.removeAttribute('aria-disabled');
+                                            templateLink.textContent = 'Download the ' + categorySelect.options[categorySelect.selectedIndex].text + ' Excel template';
+                                        });
+                                        submitButton.addEventListener('click', async () => {
+                                            const form = modal.querySelector('#import-products-form');
+                                            const status = modal.querySelector('#import-products-status');
+                                            if (!form.reportValidity()) return;
+
+                                            submitButton.disabled = true;
+                                            submitButton.textContent = 'Importing…';
+                                            status.textContent = 'Uploading and saving products…';
+                                            try {
+                                                const data = new FormData(form);
+                                                data.set('action', 'import');
+                                                const response = await fetch('api/products.php', {
+                                                    method: 'POST',
+                                                    body: data,
+                                                    headers: { 'Accept': 'application/json' }
+                                                });
+                                                const result = await response.json();
+                                                if (!response.ok || !result.success) {
+                                                    throw new Error(result.message || 'Unable to import products.');
+                                                }
+                                                if (productListPromise) await productListPromise;
+                                                const refreshed = await fetch('api/products.php', {
+                                                    headers: { 'Accept': 'application/json' }
+                                                });
+                                                const refreshedResult = await refreshed.json();
+                                                if (!refreshed.ok || !refreshedResult.success) {
+                                                    throw new Error('Products were imported, but the list could not be refreshed.');
+                                                }
+                                                currentProducts = refreshedResult.products;
+                                                renderProducts(currentProducts);
+                                                closeModal(submitButton);
+                                                showToast(result.message, 'success');
+                                            } catch (error) {
+                                                status.textContent = error.message;
+                                                status.style.color = 'var(--error)';
+                                                submitButton.disabled = false;
+                                                submitButton.textContent = 'Import Products';
+                                            }
+                                        });
                                     }
 
                                     let productCatalog = [];
-                                    let productCategories = [];
+                                    let productCategories = <?= $productCategoriesJson ?>;
                                     let productTypes = [];
                                     let productTypeSelection = '';
-                                    let productOptionsLoaded = false;
+                                    let productOptionsLoaded = true;
                                     let currentProducts = [];
                                     let productListPromise = null;
                                     let productCatalogCache = new Map();
@@ -1810,20 +1935,25 @@ $googleMapsApiKeyJson = json_encode(
                                                             </div>
                                                             <div class="form-group form-group-full" id="product-type-group">
                                                                 <label for="product-type-trigger">Product Type <span class="required">*</span></label>
-                                                                <div class="searchable-dropdown" id="product-type-dropdown">
-                                                                    <input type="hidden" id="product_type" name="product_type">
-                                                                    <button type="button" class="searchable-dropdown-trigger" id="product-type-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="product-type-options" disabled>
-                                                                        <span id="product-type-label">Choose category first</span><span aria-hidden="true">▾</span>
-                                                                    </button>
-                                                                    <div class="searchable-dropdown-menu" id="product-type-menu" hidden>
-                                                                        <input type="search" class="searchable-dropdown-search" id="product-type-search" placeholder="Search product types..." aria-label="Search product types" autocomplete="off">
-                                                                        <div class="searchable-dropdown-options" id="product-type-options" role="listbox" aria-label="Product types"></div>
+                                                                <div class="product-type-control-row">
+                                                                    <div class="searchable-dropdown" id="product-type-dropdown">
+                                                                        <input type="hidden" id="product_type" name="product_type">
+                                                                        <input type="hidden" id="product_type_id" name="product_type_id">
+                                                                        <button type="button" class="searchable-dropdown-trigger" id="product-type-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="product-type-options" disabled>
+                                                                            <span id="product-type-label">Choose category first</span><span aria-hidden="true">▾</span>
+                                                                        </button>
+                                                                        <div class="searchable-dropdown-menu" id="product-type-menu" hidden>
+                                                                            <input type="search" class="searchable-dropdown-search" id="product-type-search" placeholder="Search product types..." aria-label="Search product types" autocomplete="off">
+                                                                            <div class="searchable-dropdown-options" id="product-type-options" role="listbox" aria-label="Product types"></div>
+                                                                        </div>
                                                                     </div>
+                                                                    <button type="button" class="btn-secondary save-product-type-btn" id="save-product-type" disabled>Save type</button>
                                                                 </div>
+                                                                <p class="product-type-help">Choose “+ Add a product type”, enter its name, then click <strong>Save type</strong> before adding variants.</p>
                                                             </div>
                                                             <div class="form-group form-group-full" id="new-product-type-group" style="display:none;">
                                                                 <label for="new_product_type_name">New product type <span class="required">*</span></label>
-                                                                <input type="text" id="new_product_type_name" maxlength="255" placeholder="e.g. Amul Cow Milk">
+                                                                <input type="text" id="new_product_type_name" name="new_product_type_name" maxlength="255" placeholder="e.g. Amul Cow Milk">
                                                             </div>
                                                             <div class="form-group form-group-full" id="product-selection-group">
                                                                 <label for="product-trigger">Product <span class="required">*</span></label>
@@ -1843,40 +1973,16 @@ $googleMapsApiKeyJson = json_encode(
                                                                 <div id="editing-product-name" style="font-weight:600;color:var(--text);"></div>
                                                                 <small>Product name and category are shared catalog details; edit the store-specific listing below.</small>
                                                             </div>
-                                                            <div class="form-group form-group-full" id="editing-product-type-group" style="display:none;">
-                                                                <label for="edit_product_type">Product Type <span class="required">*</span></label>
-                                                                <input type="text" id="edit_product_type" maxlength="255">
-                                                            </div>
                                                             <div class="form-group form-group-full" id="new-product-group" style="display:none;">
                                                                 <label for="new_product_name">New product name <span class="required">*</span></label>
                                                                 <input type="text" id="new_product_name" name="product_name" maxlength="255">
                                                             </div>
-                                                            <div class="form-group">
-                                                                <label for="product_price">Price (₹) <span class="required">*</span></label>
-                                                                <input type="number" id="product_price" name="product_price" min="0" step="0.01" required>
-                                                            </div>
-                                                            <div class="form-group">
-                                                                <label for="product_purchase_price">Purchase price (₹)</label>
-                                                                <input type="number" id="product_purchase_price" name="purchase_price" min="0" step="0.01" placeholder="Optional; used for margin reports">
-                                                            </div>
-                                                            <div class="form-group">
-                                                                <label for="product_mrp">MRP (₹)</label>
-                                                                <input type="number" id="product_mrp" name="product_mrp" min="0" step="0.01">
-                                                            </div>
-                                                            <div class="form-group">
-                                                                <label for="product_stock">Stock quantity <span class="required">*</span></label>
-                                                                <input type="number" id="product_stock" name="product_stock" min="0" step="1" required>
-                                                            </div>
-                                                            <div class="form-group">
-                                                                <label for="product_unit">Unit</label>
-                                                                <select id="product_unit" name="product_unit">
-                                                                    <option value="pcs">Pieces</option>
-                                                                    <option value="kg">Kilogram</option>
-                                                                    <option value="g">Gram</option>
-                                                                    <option value="l">Liter</option>
-                                                                    <option value="ml">Milliliter</option>
-                                                                    <option value="pack">Pack</option>
-                                                                </select>
+                                                            <div class="product-variants-section" id="product-variants-section">
+                                                                <div class="product-variants-heading">
+                                                                    <h4>Product variants</h4>
+                                                                    <button type="button" class="btn-secondary" id="add-product-variant">+ Add another variant</button>
+                                                                </div>
+                                                                <div class="product-variant-list" id="product-variant-list"></div>
                                                             </div>
                                                             <div class="form-group form-group-full">
                                                                 <label for="is_featured" class="featured-product-toggle">
@@ -1936,6 +2042,7 @@ $googleMapsApiKeyJson = json_encode(
                                         modal.querySelector('#product-search').addEventListener('input', scheduleProductCatalogSearch);
                                         modal.querySelector('#new_product_category').addEventListener('input', () => updateCatalogOptions(true));
                                         modal.querySelector('#new_product_type_name').addEventListener('input', () => updateCatalogOptions(true));
+                                        modal.querySelector('#save-product-type').addEventListener('click', saveNewProductType);
                                         modal.addEventListener('click', event => {
                                             if (!event.target.closest('.searchable-dropdown')) closeSearchableDropdowns(modal);
                                         });
@@ -1953,9 +2060,18 @@ $googleMapsApiKeyJson = json_encode(
                                             }
                                         });
                                         modal.querySelector('#add-product-image').addEventListener('click', addProductImageInput);
+                                        modal.querySelector('#add-product-variant').addEventListener('click', () => {
+                                            if (document.querySelectorAll('#product-variant-list .product-variant-row').length >= 50) {
+                                                showToast('A product can have up to 50 variants.', 'error');
+                                                return;
+                                            }
+                                            addProductVariantRow();
+                                            updateCatalogOptions(true);
+                                        });
                                         if (product) {
                                             populateProductEditModal(modal, product);
                                         } else {
+                                            renderProductVariantRows('');
                                             loadProductOptions(modal);
                                         }
                                     }
@@ -1988,7 +2104,8 @@ $googleMapsApiKeyJson = json_encode(
                                         }
                                     }
 
-                                    function populateProductEditModal(modal, product) {
+                                    async function populateProductEditModal(modal, product) {
+                                        await loadProductOptions(modal);
                                         const form = modal.querySelector('#add-product-form');
                                         form.dataset.productId = product.id;
                                         modal.querySelector('#product-modal-title').textContent = 'Edit Product Listing';
@@ -1998,18 +2115,33 @@ $googleMapsApiKeyJson = json_encode(
                                         modal.querySelector('#product-selection-group').style.display = 'none';
                                         modal.querySelector('#new-product-group').style.display = 'none';
                                         modal.querySelector('#editing-product-identity').style.display = '';
-                                        modal.querySelector('#product-type-group').style.display = 'none';
-                                        modal.querySelector('#new-product-type-group').style.display = 'none';
-                                        modal.querySelector('#editing-product-type-group').style.display = '';
+                                        form.dataset.categoryName = product.category;
+                                        document.getElementById('product_category').value = product.category_id;
+                                        document.getElementById('product-category-label').textContent = product.category;
+                                        const baseProductType = product.base_product_type || product.product_type || '';
+                                        document.getElementById('product_type').value = baseProductType;
+                                        document.getElementById('product-type-label').textContent = baseProductType || 'Select product type';
+                                        document.getElementById('product_type_id').value = product.product_type_id ?? '';
+                                        productTypeSelection = 'existing';
+                                        productTypes = product.product_type
+                                            ? [{ id: product.product_type_id, name: product.base_product_type || product.product_type }]
+                                            : [];
+                                        populateProductTypes();
+                                        loadProductTypes(String(product.category_id));
+                                        const attributes = typeof product.variant_attributes === 'string'
+                                            ? JSON.parse(product.variant_attributes || '{}')
+                                            : (product.variant_attributes || {});
+                                        renderProductVariantRows(product.category, [{
+                                            attributes,
+                                            product_type: product.product_type ?? '',
+                                            price: product.price,
+                                            purchase_price: product.purchase_price ?? '',
+                                            compare_at_price: product.compare_at_price ?? '',
+                                            stock_quantity: product.stock_quantity,
+                                            unit: product.unit
+                                        }]);
+                                        modal.querySelector('#add-product-variant').hidden = true;
                                         modal.querySelector('#editing-product-name').textContent = product.name + ' · ' + product.category;
-                                        const editProductType = modal.querySelector('#edit_product_type');
-                                        editProductType.value = product.product_type ?? '';
-                                        editProductType.required = true;
-                                        form.elements.product_price.value = product.price;
-                                        form.elements.purchase_price.value = product.purchase_price ?? '';
-                                        form.elements.product_mrp.value = product.compare_at_price ?? '';
-                                        form.elements.product_stock.value = product.stock_quantity;
-                                        form.elements.product_unit.value = product.unit;
                                         form.elements.product_description.value = product.description ?? '';
                                         const featuredInput = form.elements.is_featured;
                                         const featuredValue = product.is_featured;
@@ -2142,9 +2274,11 @@ $googleMapsApiKeyJson = json_encode(
                                         document.getElementById('product_category').value = option.value;
                                         document.getElementById('product-category-label').textContent = option.label;
                                         document.getElementById('product_type').value = '';
+                                        document.getElementById('product_type_id').value = '';
                                         document.getElementById('new_product_type_name').value = '';
                                         document.getElementById('new_product_type_name').required = false;
                                         document.getElementById('new-product-type-group').style.display = 'none';
+                                        document.getElementById('add-product-form').dataset.categoryName = option.label;
                                         productTypeSelection = '';
                                         productTypes = [];
                                         document.getElementById('product-type-search').value = '';
@@ -2158,6 +2292,7 @@ $googleMapsApiKeyJson = json_encode(
                                         productCatalogHasMore = false;
                                         productCatalogLoading = false;
                                         closeSearchableDropdowns(document.getElementById('product-category-dropdown').closest('.modal-overlay'));
+                                        renderProductVariantRows(option.label);
                                         updateCatalogOptions();
                                         if (option.value !== 'new') {
                                             loadProductCatalog(option.value, '');
@@ -2165,12 +2300,206 @@ $googleMapsApiKeyJson = json_encode(
                                         }
                                     }
 
+                                    function categoryVariantFields(categoryName) {
+                                            const category = productCategories.find(item => item.name === categoryName);
+                                            return category && Array.isArray(category.variant_fields)
+                                                ? category.variant_fields
+                                                : [];
+                                    }
+
+                                    function buildCategoryProductType(categoryName, attributes) {
+                                        const variantLabel = categoryVariantFields(categoryName)
+                                            .map(field => attributes[field.key]
+                                                ? field.label + ': ' + attributes[field.key]
+                                                : '')
+                                            .filter(Boolean)
+                                            .join(' · ');
+                                        const baseType = document.getElementById('product_type').value.trim();
+                                        return [baseType, variantLabel].filter(Boolean).join(' · ');
+                                    }
+
+                                    function renderProductVariantRows(categoryName, variants = null) {
+                                        const list = document.getElementById('product-variant-list');
+                                        list.replaceChildren();
+                                        const rows = variants && variants.length ? variants : [null];
+                                        rows.forEach((variant, index) => addProductVariantRow(categoryName, variant, index));
+                                        updateVariantRemoveButtons();
+                                    }
+
+                                    function addProductVariantRow(categoryName = null, variant = null, index = null) {
+                                        const activeCategoryName = categoryName
+                                            || document.getElementById('add-product-form').dataset.categoryName
+                                            || '';
+                                        const fields = categoryVariantFields(activeCategoryName);
+                                        const list = document.getElementById('product-variant-list');
+                                        const rowIndex = index === null ? list.children.length : index;
+                                        const row = document.createElement('div');
+                                        row.className = 'product-variant-row';
+                                        row.dataset.variantIndex = String(rowIndex);
+                                        const heading = document.createElement('div');
+                                        heading.className = 'product-variant-row-heading';
+                                        const title = document.createElement('strong');
+                                        title.textContent = 'Variant ' + (rowIndex + 1);
+                                        const remove = document.createElement('button');
+                                        remove.type = 'button';
+                                        remove.className = 'btn-secondary product-variant-remove';
+                                        remove.textContent = 'Remove';
+                                        remove.addEventListener('click', () => {
+                                            row.remove();
+                                            renumberVariantRows();
+                                            updateCatalogOptions(true);
+                                        });
+                                        heading.append(title, remove);
+                                        const grid = document.createElement('div');
+                                        grid.className = 'form-grid';
+
+                                        fields.forEach(field => {
+                                            grid.appendChild(createVariantField(
+                                                field.key,
+                                                field.label,
+                                                Boolean(field.required),
+                                                variant?.attributes?.[field.key] || '',
+                                                field.type || 'text',
+                                                field.minimum ?? null,
+                                                field.type === 'number' ? '0.01' : null,
+                                                field.unit || ''
+                                            ));
+                                        });
+                                        grid.appendChild(createVariantField('price', 'Price (₹)', true, variant?.price ?? '', 'number', '0', '0.01'));
+                                        grid.appendChild(createVariantField('purchase_price', 'Purchase price (₹)', false, variant?.purchase_price ?? '', 'number', '0', '0.01'));
+                                        grid.appendChild(createVariantField('compare_at_price', 'MRP (₹)', false, variant?.compare_at_price ?? '', 'number', '0', '0.01'));
+                                        grid.appendChild(createVariantField('stock_quantity', 'Stock quantity', true, variant?.stock_quantity ?? '', 'number', '0', '1'));
+
+                                        const unitGroup = document.createElement('div');
+                                        unitGroup.className = 'form-group';
+                                        const unitLabel = document.createElement('label');
+                                        unitLabel.textContent = 'Unit';
+                                        const unitSelect = document.createElement('select');
+                                        unitSelect.dataset.variantField = 'unit';
+                                        unitSelect.required = true;
+                                        ['pcs', 'kg', 'g', 'l', 'ml', 'pack'].forEach(value => {
+                                            const option = document.createElement('option');
+                                            option.value = value;
+                                            option.textContent = {
+                                                pcs: 'Pieces',
+                                                kg: 'Kilogram',
+                                                g: 'Gram',
+                                                l: 'Liter',
+                                                ml: 'Milliliter',
+                                                pack: 'Pack'
+                                            }[value];
+                                            unitSelect.appendChild(option);
+                                        });
+                                        unitSelect.value = variant?.unit || 'pcs';
+                                        unitGroup.append(unitLabel, unitSelect);
+                                        grid.appendChild(unitGroup);
+                                        row.append(heading, grid);
+                                        list.appendChild(row);
+                                        updateVariantRemoveButtons();
+                                        return row;
+                                    }
+
+                                    function createVariantField(key, labelText, required, value, type = 'text', min = null, step = null, unit = '') {
+                                        const group = document.createElement('div');
+                                        group.className = 'form-group';
+                                        const label = document.createElement('label');
+                                        label.textContent = labelText;
+                                        if (required) {
+                                            const requiredMark = document.createElement('span');
+                                            requiredMark.className = 'required';
+                                            requiredMark.textContent = ' *';
+                                            label.appendChild(requiredMark);
+                                        }
+                                        const input = document.createElement('input');
+                                        input.type = type;
+                                        input.dataset.variantField = key;
+                                        input.required = required;
+                                        input.value = value;
+                                        if (type === 'text') input.maxLength = 100;
+                                        if (min !== null) input.min = min;
+                                        if (step !== null) input.step = step;
+                                        group.append(label, input);
+                                        if (unit) {
+                                            const hint = document.createElement('small');
+                                            hint.style.cssText = 'color:var(--text-muted);font-size:12px;';
+                                            hint.textContent = 'Minimum ' + Number(min).toFixed(2) + ' ' + unit;
+                                            group.appendChild(hint);
+                                        }
+                                        return group;
+                                    }
+
+                                    function renumberVariantRows() {
+                                        document.querySelectorAll('#product-variant-list .product-variant-row').forEach((row, index) => {
+                                            row.dataset.variantIndex = String(index);
+                                            row.querySelector('.product-variant-row-heading strong').textContent = 'Variant ' + (index + 1);
+                                        });
+                                        updateVariantRemoveButtons();
+                                    }
+
+                                    function updateVariantRemoveButtons() {
+                                        const rows = document.querySelectorAll('#product-variant-list .product-variant-row');
+                                        rows.forEach(row => {
+                                            row.querySelector('.product-variant-remove').disabled = rows.length === 1;
+                                        });
+                                    }
+
+                                    function collectProductVariants() {
+                                        const categoryName = document.getElementById('add-product-form').dataset.categoryName || '';
+                                        const fields = categoryVariantFields(categoryName);
+                                        const baseProductType = document.getElementById('product_type').value.trim();
+                                        const variants = [];
+                                        document.querySelectorAll('#product-variant-list .product-variant-row').forEach(row => {
+                                            const attributes = {};
+                                            if (!baseProductType) throw new Error('Choose a product type.');
+                                            fields.forEach(field => {
+                                                const value = row.querySelector('[data-variant-field="' + field.key + '"]').value.trim();
+                                                if (field.required && !value) {
+                                                    throw new Error('Enter ' + field.label + ' for every variant.');
+                                                }
+                                                if (value) attributes[field.key] = value;
+                                            });
+                                            const price = Number(row.querySelector('[data-variant-field="price"]').value);
+                                            const stock = Number(row.querySelector('[data-variant-field="stock_quantity"]').value);
+                                            if (!Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0) {
+                                                throw new Error('Enter valid price and stock for every variant.');
+                                            }
+                                            variants.push({
+                                                attributes,
+                                                product_type: buildCategoryProductType(categoryName, attributes),
+                                                price,
+                                                purchase_price: row.querySelector('[data-variant-field="purchase_price"]').value
+                                                    ? Number(row.querySelector('[data-variant-field="purchase_price"]').value)
+                                                    : null,
+                                                compare_at_price: row.querySelector('[data-variant-field="compare_at_price"]').value
+                                                    ? Number(row.querySelector('[data-variant-field="compare_at_price"]').value)
+                                                    : null,
+                                                stock_quantity: stock,
+                                                unit: row.querySelector('[data-variant-field="unit"]').value
+                                            });
+                                        });
+                                        if (variants.length === 0) throw new Error('Add at least one product variant.');
+                                        const labels = variants.map(variant => variant.product_type);
+                                        if (new Set(labels).size !== labels.length) {
+                                            throw new Error('Each variant must have a unique combination of attributes.');
+                                        }
+                                        return variants;
+                                    }
+
+                                    function productVariantRowsReady() {
+                                        const rows = document.querySelectorAll('#product-variant-list .product-variant-row');
+                                        if (rows.length === 0) return false;
+                                        return [...rows].every(row => {
+                                            const requiredInputs = row.querySelectorAll('[data-variant-field][required]');
+                                            return [...requiredInputs].every(input => input.value.trim() !== '');
+                                        });
+                                    }
+
                                     function populateProductTypes() {
                                         const categoryChoice = document.getElementById('product_category').value;
                                         const search = document.getElementById('product-type-search').value.trim().toLocaleLowerCase();
                                         const typeOptions = productTypes
                                             .filter(type => type.name.toLocaleLowerCase().includes(search))
-                                            .map(type => ({ value: 'type:' + type.name, label: type.name }));
+                                            .map(type => ({ value: 'type:' + type.name, label: type.name, typeId: type.id }));
                                         typeOptions.push({ value: '__add_new_product_type__', label: '+ Add a product type' });
 
                                         const selectedValue = productTypeSelection === 'new'
@@ -2225,9 +2554,11 @@ $googleMapsApiKeyJson = json_encode(
                                         const newTypeGroup = document.getElementById('new-product-type-group');
                                         const newTypeInput = document.getElementById('new_product_type_name');
                                         const typeValue = document.getElementById('product_type');
+                                        const typeIdValue = document.getElementById('product_type_id');
                                         if (option.value === '__add_new_product_type__') {
                                             productTypeSelection = 'new';
                                             typeValue.value = '';
+                                            typeIdValue.value = '';
                                             newTypeInput.value = '';
                                             newTypeInput.required = true;
                                             newTypeGroup.style.display = '';
@@ -2235,6 +2566,7 @@ $googleMapsApiKeyJson = json_encode(
                                         } else {
                                             productTypeSelection = 'existing';
                                             typeValue.value = option.value.substring('type:'.length);
+                                            typeIdValue.value = option.typeId || '';
                                             newTypeInput.value = '';
                                             newTypeInput.required = false;
                                             newTypeGroup.style.display = 'none';
@@ -2242,6 +2574,57 @@ $googleMapsApiKeyJson = json_encode(
                                         }
                                         closeSearchableDropdowns(document.getElementById('product-type-dropdown').closest('.modal-overlay'));
                                         updateCatalogOptions(true);
+                                    }
+
+                                    async function saveNewProductType() {
+                                        const categoryChoice = document.getElementById('product_category').value;
+                                        const typeName = document.getElementById('new_product_type_name').value.trim();
+                                        const button = document.getElementById('save-product-type');
+                                        if (!categoryChoice || categoryChoice === 'new') {
+                                            showToast('Choose a category before saving a product type.', 'error');
+                                            return;
+                                        }
+                                        if (!typeName) {
+                                            showToast('Enter the new product type name.', 'error');
+                                            return;
+                                        }
+
+                                        button.disabled = true;
+                                        const originalLabel = button.textContent;
+                                        button.textContent = 'Saving…';
+                                        try {
+                                            const response = await fetch('api/products.php', {
+                                                method: 'POST',
+                                                headers: { 'Accept': 'application/json' },
+                                                body: new URLSearchParams({
+                                                    action: 'save_type',
+                                                    category_id: categoryChoice,
+                                                    name: typeName
+                                                })
+                                            });
+                                            const result = await response.json();
+                                            if (!response.ok || !result.success) {
+                                                throw new Error(result.message || 'Could not save the product type.');
+                                            }
+                                            productTypes = productTypes.filter(type => String(type.id) !== String(result.product_type.id));
+                                            productTypes.push(result.product_type);
+                                            productTypes.sort((left, right) => left.name.localeCompare(right.name));
+                                            productTypeSelection = 'existing';
+                                            document.getElementById('product_type').value = result.product_type.name;
+                                            document.getElementById('product_type_id').value = String(result.product_type.id);
+                                            document.getElementById('new_product_type_name').value = '';
+                                            document.getElementById('new_product_type_name').required = false;
+                                            document.getElementById('new-product-type-group').style.display = 'none';
+                                            document.getElementById('product-type-label').textContent = result.product_type.name;
+                                            populateProductTypes();
+                                            updateCatalogOptions(true);
+                                            showToast(result.message, 'success');
+                                        } catch (error) {
+                                            showToast(error.message, 'error');
+                                        } finally {
+                                            button.disabled = false;
+                                            button.textContent = originalLabel;
+                                        }
                                     }
 
                                     function renderSearchableDropdownOptions(container, options, selectedValue, emptyMessage, onSelect, statusMessage = '') {
@@ -2320,6 +2703,7 @@ $googleMapsApiKeyJson = json_encode(
                                             const params = new URLSearchParams({
                                                 action: 'products',
                                                 category_id: categoryId,
+                                                product_type_id: document.getElementById('product_type_id').value,
                                                 search: query
                                             });
                                             const response = await fetch('api/products.php?' + params.toString(), {
@@ -2364,6 +2748,10 @@ $googleMapsApiKeyJson = json_encode(
 
                                     function updateCatalogOptions(preserveSelection = false) {
                                         const categoryChoice = document.getElementById('product_category').value;
+                                        const categoryName = categoryChoice === 'new'
+                                            ? ''
+                                            : productCategories.find(category => String(category.id) === categoryChoice)?.name || '';
+                                        const variantFields = categoryVariantFields(categoryName);
                                         const productTypeValue = document.getElementById('product_type').value.trim();
                                         const newProductTypeInput = document.getElementById('new_product_type_name');
                                         const productTypeTrigger = document.getElementById('product-type-trigger');
@@ -2382,10 +2770,14 @@ $googleMapsApiKeyJson = json_encode(
                                         const categoryReady = Boolean(categoryChoice) && (!isNewCategory || Boolean(newCategoryName));
                                         const hasProductType = productTypeSelection === 'new'
                                             ? Boolean(newProductTypeInput.value.trim())
-                                            : Boolean(productTypeValue);
+                                            : Boolean(document.getElementById('product_type_id').value);
+                                        const saveTypeButton = document.getElementById('save-product-type');
+                                        saveTypeButton.disabled = productTypeSelection !== 'new'
+                                            || !categoryReady
+                                            || !newProductTypeInput.value.trim();
                                         productTypeTrigger.disabled = !categoryReady;
                                         productTypeSearch.disabled = !categoryReady;
-                                        productTrigger.disabled = isNewCategory || !categoryReady || !hasProductType;
+                                        productTrigger.disabled = isNewCategory || !categoryReady;
                                         productSearch.disabled = productTrigger.disabled;
 
                                         if (isNewCategory) {
@@ -2448,7 +2840,7 @@ $googleMapsApiKeyJson = json_encode(
                                         );
                                         const hasProductType = productTypeSelection === 'new'
                                             ? document.getElementById('new_product_type_name').value.trim() !== ''
-                                            : document.getElementById('product_type').value.trim() !== '';
+                                            : document.getElementById('product_type_id').value !== '';
                                         if (group && name) {
                                             const showNewProductName = isNew && hasCategory && hasProductType;
                                             group.style.display = showNewProductName ? '' : 'none';
@@ -2688,31 +3080,42 @@ $googleMapsApiKeyJson = json_encode(
                                         if (!form.reportValidity()) return;
                                         const editing = Boolean(form.dataset.productId);
                                         const data = new FormData(form);
+                                        const categoryChoice = form.elements.category_choice.value;
+                                        const selectedNewTypeName = document.getElementById('new_product_type_name').value.trim();
+                                        const categoryName = editing
+                                            ? form.dataset.categoryName || ''
+                                            : categoryChoice === 'new'
+                                                ? ''
+                                                : productCategories.find(category => String(category.id) === categoryChoice)?.name || '';
+                                        form.dataset.categoryName = categoryName;
+                                        let variants;
+                                        try {
+                                            variants = collectProductVariants();
+                                        } catch (error) {
+                                            showToast(error.message, 'error');
+                                            return;
+                                        }
                                         if (editing) {
                                             data.set('product_id', form.dataset.productId);
-                                            data.set('product_type', form.querySelector('#edit_product_type').value.trim());
                                         } else {
-                                            const categoryChoice = form.elements.category_choice.value;
                                             const productChoice = form.elements.catalog_product_choice.value;
-                                            const selectedProductType = productTypeSelection === 'new'
-                                                ? form.querySelector('#new_product_type_name').value.trim()
-                                                : form.elements.product_type.value.trim();
                                             if (!categoryChoice || !productChoice) {
                                                 showToast('Choose a category and product.', 'error');
                                                 return;
                                             }
-                                            if (!selectedProductType) {
-                                                showToast('Choose an existing product type or add a new one.', 'error');
-                                                return;
-                                            }
                                             data.delete('category_choice');
                                             data.delete('catalog_product_choice');
-                                            data.set('product_type', selectedProductType);
                                             if (categoryChoice === 'new') data.set('category_name', form.elements.category_name.value.trim());
                                             else data.set('category_id', categoryChoice);
                                             if (productChoice === 'new') data.set('product_name', form.elements.product_name.value.trim());
                                             else data.set('catalog_product_id', productChoice);
                                         }
+                                        data.set('product_type_id', document.getElementById('product_type_id').value);
+                                        data.set('new_product_type_name', selectedNewTypeName);
+                                        if (productTypeSelection === 'new' || (selectedNewTypeName !== '' && !document.getElementById('product_type_id').value)) {
+                                            data.set('product_type', selectedNewTypeName);
+                                        }
+                                        data.set('variants', JSON.stringify(variants));
                                         data.set('is_featured', form.elements.is_featured.checked ? '1' : '0');
                                         btn.disabled = true;
                                         const originalButtonLabel = btn.textContent;
@@ -2722,9 +3125,12 @@ $googleMapsApiKeyJson = json_encode(
                                             const response = await fetch('api/products.php', { method: 'POST', body: data, headers: { 'Accept': 'application/json' } });
                                             const result = await response.json();
                                             if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save product.');
-                                            const existingIndex = currentProducts.findIndex(item => String(item.id) === String(result.product.id));
-                                            if (existingIndex === -1) currentProducts.unshift(result.product);
-                                            else currentProducts[existingIndex] = result.product;
+                                            const savedProducts = Array.isArray(result.products) ? result.products : [result.product];
+                                            savedProducts.forEach(savedProduct => {
+                                                const existingIndex = currentProducts.findIndex(item => String(item.id) === String(savedProduct.id));
+                                                if (existingIndex === -1) currentProducts.unshift(savedProduct);
+                                                else currentProducts[existingIndex] = savedProduct;
+                                            });
                                             if (!editing) {
                                                 productOptionsLoaded = false;
                                                 productCatalogCache.clear();
@@ -2871,9 +3277,58 @@ $googleMapsApiKeyJson = json_encode(
                                                                                 });
                                                                             }
 
+                                                                            function initDeliverySettings() {
+                                                                                const form = document.getElementById('delivery-settings-form');
+                                                                                if (!form) return;
+
+                                                                                const fields = document.getElementById('self-delivery-fields');
+                                                                                const modeInputs = form.querySelectorAll('input[name="delivery_mode"]');
+                                                                                const status = document.getElementById('delivery-settings-status');
+                                                                                const saveButton = document.getElementById('delivery-settings-save');
+
+                                                                                function updateFields() {
+                                                                                    const selfDelivery = form.querySelector('input[name="delivery_mode"]:checked')?.value === 'self_delivery';
+                                                                                    fields.hidden = !selfDelivery;
+                                                                                    fields.querySelectorAll('input').forEach(input => input.disabled = !selfDelivery);
+                                                                                }
+
+                                                                                modeInputs.forEach(input => input.addEventListener('change', updateFields));
+                                                                                updateFields();
+
+                                                                                form.addEventListener('submit', async event => {
+                                                                                    event.preventDefault();
+                                                                                    saveButton.disabled = true;
+                                                                                    status.textContent = 'Saving...';
+                                                                                    try {
+                                                                                        const response = await fetch('api/delivery-settings.php', {
+                                                                                            method: 'POST',
+                                                                                            headers: {
+                                                                                                'Accept': 'application/json',
+                                                                                                'X-Requested-With': 'XMLHttpRequest'
+                                                                                            },
+                                                                                            body: new FormData(form)
+                                                                                        });
+                                                                                        const result = await response.json();
+                                                                                        if (!response.ok || !result.success) {
+                                                                                            throw new Error(result.message || 'Could not save delivery settings.');
+                                                                                        }
+                                                                                        status.textContent = result.message;
+                                                                                        status.style.color = 'var(--success)';
+                                                                                        showToast(result.message, 'success');
+                                                                                    } catch (error) {
+                                                                                        status.textContent = error.message;
+                                                                                        status.style.color = 'var(--error)';
+                                                                                        showToast(error.message, 'error');
+                                                                                    } finally {
+                                                                                        saveButton.disabled = false;
+                                                                                    }
+                                                                                });
+                                                                            }
+
                                                                             // Initialize on DOM ready
                                                                             document.addEventListener('DOMContentLoaded', function() {
                                                                                 initOperatingHours();
+                                                                                initDeliverySettings();
                                                                                 productListPromise = loadProducts();
                                                                                 
                                                                                                                                                             // Save profile via AJAX
