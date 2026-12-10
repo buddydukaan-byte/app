@@ -37,7 +37,7 @@ final class CartOrderQuote
         ksort($criterionWeights);
 
         return hash('sha256', json_encode([
-            'route_model' => 'farthest-selected-store-to-customer-one-way-v1',
+            'route_model' => 'all-selected-stores-to-customer-v1',
             'optimization' => $optimizationSettings,
             'checkout' => $checkoutSettings,
             'criterion_weights' => $criterionWeights,
