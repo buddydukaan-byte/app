@@ -821,10 +821,10 @@ $googleMapsMapIdJson = json_encode(
                         <?php endif; ?>
                     </section>
                     <section class="route-card" aria-labelledby="routeHeading">
-                        <h2 id="routeHeading">Farthest store to delivery address</h2>
-                        <p class="route-note">The distance and route line show the one-way trip from the selected store farthest from your address. All selected pickup stores are listed below.</p>
+                        <h2 id="routeHeading">Selected stores to delivery address</h2>
+                        <p class="route-note">The route line covers every selected pickup store before continuing to your delivery address. Store numbers show the pickup order.</p>
                         <p class="route-status" id="routeStatus" role="status" aria-live="polite">Choose a delivery address to calculate the route.</p>
-                        <div class="route-map" id="cartRouteMap" aria-label="One-way route from the farthest selected store to the delivery address"></div>
+                        <div class="route-map" id="cartRouteMap" aria-label="Route through every selected store to the delivery address"></div>
                         <ol class="route-stops" id="routeStops" aria-label="Selected store pickup order"></ol>
                     </section>
                 </div>
@@ -1187,30 +1187,36 @@ $googleMapsMapIdJson = json_encode(
                 stops.appendChild(row);
             });
 
-            const routeStart = (quote.route_points || []).find(point => point.kind === 'shop');
-            const deliverySequence = [
-                routeStart ? routeStart.name : 'Farthest selected store',
-                'Delivery address'
-            ];
-            const deliveryRouteDistance = Number(quote.delivery_route_distance_km);
+            const deliverySequence = (quote.route_points || []).map(point => point.name);
+            const deliveryRouteDistance = Number(
+                quote.delivery_route_polyline ? quote.delivery_route_distance_km : quote.route_distance_km
+            );
+            const routeDistanceLabel = Number.isFinite(deliveryRouteDistance)
+                ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
+                : '';
             setRouteStatus(quote.delivery_route_polyline
-                ? 'Google Maps one-way driving route: ' + deliverySequence.join(' → ')
-                    + (Number.isFinite(deliveryRouteDistance)
-                        ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
-                        : '')
+                ? 'Google Maps driving route: ' + deliverySequence.join(' → ') + routeDistanceLabel
                 : (quote.delivery_route_warning
-                    || 'The delivery road route could not be calculated; no route line is shown.'));
+                    || 'The road route could not be calculated.')
+                    + ' Straight-line route through all selected stores: '
+                    + deliverySequence.join(' → ') + routeDistanceLabel);
             try {
                 await ensureGoogleMap();
                 clearRouteMap();
                 const bounds = new google.maps.LatLngBounds();
-                if (quote.delivery_route_polyline
+                const routePath = quote.delivery_route_polyline
                     && google.maps.geometry
-                    && google.maps.geometry.encoding) {
+                    && google.maps.geometry.encoding
+                    ? google.maps.geometry.encoding.decodePath(quote.delivery_route_polyline)
+                    : (quote.route_points || []).map(point => ({
+                        lat: Number(point.latitude),
+                        lng: Number(point.longitude)
+                    }));
+                if (routePath.length > 1) {
                     routePolyline = new google.maps.Polyline({
-                        path: google.maps.geometry.encoding.decodePath(quote.delivery_route_polyline),
+                        path: routePath,
                         geodesic: true,
-                        strokeColor: '#111111',
+                        strokeColor: quote.delivery_route_polyline ? '#111111' : '#6b7280',
                         strokeOpacity: 0.9,
                         strokeWeight: 5,
                         map: routeMap
