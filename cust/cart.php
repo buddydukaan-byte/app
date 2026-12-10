@@ -419,6 +419,7 @@ $googleMapsMapIdJson = json_encode(
         .store-offer-select { width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid #cfd9d1; border-radius: 8px; background: white; color: var(--ink); }
         .offer-note { min-height: 17px; margin: 5px 0 0; color: var(--muted); font-size: .73rem; }
         .offer-note.unavailable { color: var(--red); }
+        .offer-extra-mile-note { margin: 5px 0 0; color: var(--muted); font-size: .73rem; }
         .offer-preference { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--green-dark); font-size: .78rem; font-weight: 650; cursor: pointer; }
         .offer-preference[hidden] { display: none; }
 
@@ -491,6 +492,11 @@ $googleMapsMapIdJson = json_encode(
             margin-bottom: 12px;
             font-size: .95rem;
         }
+        .summary-row[hidden] { display: none; }
+        .delivery-hint { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; font-weight: 400; }
+        .delivery-original { margin-right: 6px; color: var(--muted); }
+        .free-delivery-note { margin: -4px 0 12px; color: #c62828; font-size: .82rem; line-height: 1.4; }
+        .free-delivery-note[hidden] { display: none; }
         .summary-row.total {
             font-size: 1.1rem;
             font-weight: 700;
@@ -502,7 +508,7 @@ $googleMapsMapIdJson = json_encode(
         .store-breakdown h3 { margin: 0 0 10px; font-size: .9rem; }
         .store-fee-row { padding: 10px 0; border-bottom: 1px solid #f0f3f0; font-size: .79rem; }
         .store-fee-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
-        .store-fee-detail { color: var(--muted); margin-top: 5px; line-height: 1.45; }
+        .store-items-detail { color: var(--muted); margin-top: 5px; line-height: 1.45; }
         .minimum-note { color: #925600; }
 
         .delivery-card {
@@ -763,6 +769,7 @@ $googleMapsMapIdJson = json_encode(
                                 <div class="offer-panel">
                                     <label for="store-offer-<?= (int)$item['product_id'] ?>">Delivering store</label>
                                     <select class="store-offer-select" id="store-offer-<?= (int)$item['product_id'] ?>" aria-label="Choose a store offer for <?= htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8') ?>"></select>
+                                    <p class="offer-extra-mile-note">Choosing a store farther from your delivery address may incur extra-mile charges.</p>
                                     <p class="offer-note" aria-live="polite"></p>
                                     <button type="button" class="offer-preference" hidden>Use app recommendation</button>
                                 </div>
@@ -836,14 +843,20 @@ $googleMapsMapIdJson = json_encode(
                         <span id="productSubtotal">₹<?= number_format($subtotal, 2) ?></span>
                     </div>
                     <div class="summary-row">
-                        <span>Handling</span>
+                        <span>Packaging and Handling</span>
                         <span id="handlingTotal">₹<?= number_format($optimizationSettings['handling_fee'], 2) ?></span>
                     </div>
                     <div class="summary-row">
-                        <span>Delivery</span>
-                        <span id="deliveryTotal">₹<?= number_format($deliveryTotal, 2) ?></span>
+                        <span>
+                            Delivery
+                            <small class="delivery-hint" id="deliveryHint"></small>
+                        </span>
+                        <span>
+                            <del class="delivery-original" id="deliveryOriginal" hidden>₹<?= number_format($optimizationSettings['customer_delivery_fee_below_minimum'], 2) ?></del>
+                            <span id="deliveryTotal"><?= number_format($deliveryTotal, 2) === '0.00' ? '(Free)' : '₹' . number_format($deliveryTotal, 2) ?></span>
+                        </span>
                     </div>
-                    <div class="summary-row">
+                    <div class="summary-row" id="storeDeliveryRow" hidden>
                         <span>Store delivery fees</span>
                         <span id="storeDeliveryTotal">₹0.00</span>
                     </div>
@@ -852,7 +865,7 @@ $googleMapsMapIdJson = json_encode(
                         <span id="storeSurchargeTotal">₹0.00</span>
                     </div>
                     <div class="summary-row">
-                        <span>Other platform fee</span>
+                        <span>Platform fees</span>
                         <span id="platformFee">₹<?= number_format($selectionConfig['settings']['platform_fee'], 2) ?></span>
                     </div>
                     <div class="store-breakdown">
@@ -863,6 +876,7 @@ $googleMapsMapIdJson = json_encode(
                         <span>Total</span>
                         <span id="orderTotal">₹<?= number_format($subtotal + $deliveryTotal + $handlingTotal, 2) ?></span>
                     </div>
+                    <p class="free-delivery-note" id="freeDeliveryNote" hidden></p>
                     <div class="surcharge-confirmation" id="surchargeConfirmation" hidden>
                         <label>
                             <input type="checkbox" id="confirmStoreSurcharge">
@@ -879,6 +893,10 @@ $googleMapsMapIdJson = json_encode(
 
     <script>
         window.cartItemsData = <?= $cartItemsJson ?>;
+        window.cartDeliveryPricing = <?= json_encode([
+            'minimum_free_delivery_subtotal' => (float)$optimizationSettings['minimum_free_delivery_subtotal'],
+            'customer_delivery_fee_below_minimum' => (float)$optimizationSettings['customer_delivery_fee_below_minimum'],
+        ], JSON_THROW_ON_ERROR) ?>;
         window.cartOrderRequest = <?= json_encode($cartOrderRequest, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR) ?>;
         window.googleMapsApiKey = <?= $googleMapsApiKeyJson ?>;
         window.googleMapsMapId = <?= $googleMapsMapIdJson ?>;
@@ -896,6 +914,10 @@ $googleMapsMapIdJson = json_encode(
     <script>
         const cartData = window.cartItemsData || [];
         const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+        const minimumFreeDeliverySubtotal =
+            Number(window.cartDeliveryPricing.minimum_free_delivery_subtotal);
+        const deliveryFeeBelowMinimum =
+            Number(window.cartDeliveryPricing.customer_delivery_fee_below_minimum);
         const cartItemElements = new Map();
         let deliveryLocation = null;
         let selectedDeliveryAddressId = '';
@@ -983,19 +1005,50 @@ $googleMapsMapIdJson = json_encode(
             const proceedButton = document.getElementById('proceedToPay');
             const surchargeConfirmation = document.getElementById('surchargeConfirmation');
             const surchargeCheckbox = document.getElementById('confirmStoreSurcharge');
+            const summarySubtotal = deliveryQuote
+                ? Number(deliveryQuote.subtotal)
+                : cartData.filter(item => !item.removed).reduce((total, item) => {
+                    const offer = selectedOffer(item);
+                    return total + (offer
+                        ? Math.round(Number(offer.price) * item.quantity * 100) / 100
+                        : 0);
+                }, 0);
+            const roundedSubtotal = Math.round(summarySubtotal * 100) / 100;
+            const qualifiesForFreeDelivery = roundedSubtotal >= minimumFreeDeliverySubtotal;
+            const deliveryAmount = deliveryQuote
+                ? Number(deliveryQuote.delivery_fee)
+                : (qualifiesForFreeDelivery ? 0 : deliveryFeeBelowMinimum);
+            document.getElementById('deliveryOriginal').hidden = !qualifiesForFreeDelivery;
+            document.getElementById('deliveryTotal').textContent = qualifiesForFreeDelivery
+                ? '(Free)'
+                : currency.format(deliveryAmount);
+            document.getElementById('deliveryHint').textContent = qualifiesForFreeDelivery
+                ? ''
+                : 'Free delivery on orders of ' + currency.format(minimumFreeDeliverySubtotal) + ' or more';
+            const freeDeliveryNote = document.getElementById('freeDeliveryNote');
+            freeDeliveryNote.hidden = qualifiesForFreeDelivery;
+            freeDeliveryNote.textContent = qualifiesForFreeDelivery
+                ? ''
+                : 'Add ' + currency.format(
+                    Math.round((minimumFreeDeliverySubtotal - roundedSubtotal) * 100) / 100
+                )
+                    + ' more in products to get free delivery.';
+            let hasSurchargeToConfirm = false;
             if (deliveryQuote) {
                 document.getElementById('productSubtotal').textContent = currency.format(deliveryQuote.subtotal);
                 document.getElementById('handlingTotal').textContent = currency.format(deliveryQuote.handling_fee);
-                document.getElementById('deliveryTotal').textContent = currency.format(deliveryQuote.delivery_fee);
                 document.getElementById('storeDeliveryTotal').textContent =
                     currency.format(deliveryQuote.store_delivery_fees);
                 document.getElementById('platformFee').textContent = currency.format(deliveryQuote.platform_fee);
                 document.getElementById('orderTotal').textContent = currency.format(deliveryQuote.total);
                 const surcharge = Number(deliveryQuote.selected_store_surcharge) || 0;
-                document.getElementById('storeSurchargeRow').hidden = surcharge <= 0;
+                const hasExplicitStoreSelection = (deliveryQuote.shops || [])
+                    .some(shop => Boolean(shop.customer_selected));
+                hasSurchargeToConfirm = hasExplicitStoreSelection && surcharge > 0;
+                document.getElementById('storeSurchargeRow').hidden = !hasSurchargeToConfirm;
                 document.getElementById('storeSurchargeTotal').textContent = currency.format(surcharge);
-                surchargeConfirmation.hidden = surcharge <= 0;
-                if (surcharge <= 0) surchargeCheckbox.checked = false;
+                surchargeConfirmation.hidden = !hasSurchargeToConfirm;
+                if (!hasSurchargeToConfirm) surchargeCheckbox.checked = false;
                 renderStoreBreakdown(deliveryQuote.shops || []);
                 renderRoute(deliveryQuote);
             } else {
@@ -1011,7 +1064,7 @@ $googleMapsMapIdJson = json_encode(
                     || !confirmAddress.checked
                     || !deliveryLocation
                     || !deliveryQuote
-                    || (Number(deliveryQuote.selected_store_surcharge) > 0 && !surchargeCheckbox.checked)
+                    || (hasSurchargeToConfirm && !surchargeCheckbox.checked)
                     || quantityTotal === 0;
             }
         }
@@ -1035,15 +1088,11 @@ $googleMapsMapIdJson = json_encode(
                     + ((shop.items || []).length === 1 ? '' : 's');
                 head.append(name, count);
                 const detail = document.createElement('div');
-                detail.className = 'store-fee-detail';
+                detail.className = 'store-items-detail';
                 const itemsText = (shop.items || []).map(item =>
                     item.quantity + ' × ' + item.name
                 ).join(', ');
-                const feeText = 'Store delivery fee: ' + currency.format(shop.fee_charged)
-                    + (Number(shop.fee_charged) === 0 && Number(shop.delivery_fee) > 0
-                        ? ' (free above ' + currency.format(shop.free_delivery_above) + ')'
-                        : '');
-                detail.textContent = itemsText + ' · ' + feeText;
+                detail.textContent = itemsText;
                 row.append(head, detail);
                 breakdown.appendChild(row);
             });
