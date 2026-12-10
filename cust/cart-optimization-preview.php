@@ -137,19 +137,11 @@ try {
     foreach ($offers as $offer) {
         $shopId = (int)$offer['shop_id'];
         if (!isset($shopsById[$shopId])) {
-            $feeDetails = $simulation['shop_delivery_fee_breakdown'][$shopId] ?? null;
-            if (!is_array($feeDetails)) {
-                throw new RuntimeException('The optimizer omitted a selected store delivery fee.');
-            }
             $shopsById[$shopId] = [
                 'shop_id' => $shopId,
                 'shop_name' => (string)$offer['shop_name'],
                 'latitude' => (float)$offer['latitude'],
                 'longitude' => (float)$offer['longitude'],
-                'shop_subtotal' => (float)$feeDetails['shop_subtotal'],
-                'delivery_fee' => (float)$feeDetails['delivery_fee'],
-                'free_delivery_above' => (float)$feeDetails['free_delivery_above'],
-                'fee_charged' => (float)$feeDetails['fee_charged'],
                 'customer_selected' => false,
                 'items' => [],
             ];
@@ -182,7 +174,7 @@ try {
     $handlingFee = (float)$simulation['handling_fee'];
     $platformFee = (float)$selection['settings']['platform_fee'];
     $storeSurcharge = (float)$simulation['customer_selected_store_surcharge'];
-    $storeDeliveryFees = (float)$simulation['store_delivery_fees'];
+    $storeDeliveryFees = 0.0;
     $subtotal = (float)$simulation['product_cost'];
     $total = round(
         $subtotal + $storeDeliveryFees + $deliveryFee + $handlingFee + $platformFee + $storeSurcharge,
@@ -209,7 +201,6 @@ try {
         'expires_at' => time() + 600,
         'subtotal' => round($subtotal, 2),
         'store_delivery_fees' => round($storeDeliveryFees, 2),
-        'shop_delivery_fee_breakdown' => $simulation['shop_delivery_fee_breakdown'],
         'delivery_fee' => round($deliveryFee, 2),
         'handling_fee' => round($handlingFee, 2),
         'platform_fee' => round($platformFee, 2),

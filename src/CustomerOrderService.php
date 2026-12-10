@@ -181,8 +181,7 @@ final class CustomerOrderService
                 'SELECT p.id, p.shop_id, p.catalog_product_id, p.product_type,
                         p.name, p.price, p.purchase_price, p.unit, p.stock_quantity, p.is_active,
                         s.name AS shop_name, s.is_active AS shop_is_active,
-                        s.is_online, s.latitude, s.longitude,
-                        s.delivery_fee, s.free_delivery_above
+                        s.is_online, s.latitude, s.longitude
                  FROM products AS p
                  JOIN shops AS s ON s.id = p.shop_id
                  WHERE p.id = ?
@@ -194,7 +193,6 @@ final class CustomerOrderService
             $shopIds = [];
             $cartRowIds = [];
             $currentShopGrossProfits = [];
-            $currentShopDeliveryDetails = [];
             $subtotal = 0.0;
             foreach ($cartItems as $cartItem) {
                 $quantity = (int)$cartItem['quantity'];
@@ -274,16 +272,6 @@ final class CustomerOrderService
                     'unit_price' => $unitPrice,
                     'line_total' => $lineTotal,
                 ];
-                if (!isset($currentShopDeliveryDetails[$shopId])) {
-                    $currentShopDeliveryDetails[$shopId] = [
-                        'shop_id' => $shopId,
-                        'shop_name' => (string)$offer['shop_name'],
-                        'shop_subtotal' => 0.0,
-                        'delivery_fee' => (float)$offer['delivery_fee'],
-                        'free_delivery_above' => (float)$offer['free_delivery_above'],
-                    ];
-                }
-                $currentShopDeliveryDetails[$shopId]['shop_subtotal'] += $lineTotal;
                 if (!in_array($shopId, $shopIds, true)) {
                     $shopIds[] = $shopId;
                 }
@@ -295,34 +283,6 @@ final class CustomerOrderService
 
             if (abs($subtotal - (float)($deliveryQuote['subtotal'] ?? -1)) > 0.009) {
                 throw new InvalidArgumentException('The basket total changed. Refresh the delivery plan.');
-            }
-            $currentStoreDeliveryFees = 0.0;
-            foreach ($currentShopDeliveryDetails as $shopId => &$shopDetails) {
-                $shopDetails['shop_subtotal'] = round($shopDetails['shop_subtotal'], 2);
-                $shopDetails['fee_charged'] = StoreSelectionScorer::storeDeliveryFee(
-                    $shopDetails['shop_subtotal'],
-                    $shopDetails['delivery_fee'],
-                    $shopDetails['free_delivery_above']
-                );
-                $currentStoreDeliveryFees += $shopDetails['fee_charged'];
-            }
-            unset($shopDetails);
-            $quotedShopFees = $deliveryQuote['shop_delivery_fee_breakdown'] ?? null;
-            if (!is_array($quotedShopFees) || count($quotedShopFees) !== count($currentShopDeliveryDetails)) {
-                throw new InvalidArgumentException('The delivery plan is missing store fee details. Refresh the cart.');
-            }
-            foreach ($currentShopDeliveryDetails as $shopId => $shopDetails) {
-                $quotedShopFee = $quotedShopFees[$shopId] ?? $quotedShopFees[(string)$shopId] ?? null;
-                if (!is_array($quotedShopFee)
-                    || abs((float)($quotedShopFee['shop_subtotal'] ?? -1) - $shopDetails['shop_subtotal']) > 0.009
-                    || abs((float)($quotedShopFee['delivery_fee'] ?? -1) - $shopDetails['delivery_fee']) > 0.009
-                    || abs((float)($quotedShopFee['free_delivery_above'] ?? -1) - $shopDetails['free_delivery_above']) > 0.009
-                    || abs((float)($quotedShopFee['fee_charged'] ?? -1) - $shopDetails['fee_charged']) > 0.009) {
-                    throw new InvalidArgumentException('A store delivery fee or free-delivery threshold changed. Refresh the delivery plan.');
-                }
-            }
-            if (abs($currentStoreDeliveryFees - (float)($deliveryQuote['store_delivery_fees'] ?? -1)) > 0.009) {
-                throw new InvalidArgumentException('A store delivery fee or free-delivery threshold changed. Refresh the delivery plan.');
             }
             $quotedGrossProfits = $deliveryQuote['shop_gross_profits'] ?? null;
             if (!is_array($quotedGrossProfits)) {
@@ -340,7 +300,7 @@ final class CustomerOrderService
             $handlingFee = round((float)($deliveryQuote['handling_fee'] ?? -1), 2);
             $platformFee = round((float)($deliveryQuote['platform_fee'] ?? -1), 2);
             $selectedStoreSurcharge = round((float)($deliveryQuote['selected_store_surcharge'] ?? -1), 2);
-            $storeDeliveryFees = round($currentStoreDeliveryFees, 2);
+            $storeDeliveryFees = 0.0;
             $driverPayout = round((float)($deliveryQuote['driver_payout'] ?? 0), 2);
             $shopkeeperContribution = round(
                 (float)($deliveryQuote['shopkeeper_delivery_contribution'] ?? -1),
@@ -504,8 +464,8 @@ final class CustomerOrderService
                     $index + 1,
                     round((float)($currentShopGrossProfits[$shopId] ?? 0.0), 2),
                     round((float)($shopContributions[$shopId] ?? $shopContributions[(string)$shopId] ?? 0), 2),
-                    round((float)($currentShopDeliveryDetails[$shopId]['fee_charged'] ?? 0.0), 2),
-                    isset($selectedShopIds[$shopId]),
+                    0.0,
+                    isset($selectedShopIds[$shopId]) ? 'true' : 'false',
                 ]);
                 $insertAllocation->closeCursor();
             }

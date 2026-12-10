@@ -38,6 +38,7 @@ final class CartOrderQuote
 
         return hash('sha256', json_encode([
             'route_model' => 'all-selected-stores-to-customer-v1',
+            'checkout_pricing_model' => 'platform-delivery-without-store-delivery-fees-v1',
             'optimization' => $optimizationSettings,
             'checkout' => $checkoutSettings,
             'criterion_weights' => $criterionWeights,
