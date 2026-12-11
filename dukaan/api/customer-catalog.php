@@ -296,6 +296,7 @@ try {
             StoreSelectionCriteria::ensureCartSelectionColumn($pdo);
             $cartStatement = $pdo->prepare(
                 'SELECT ci.quantity, p.catalog_product_id,
+                        p.variant_attributes::text AS variant_attributes,
                         LOWER(TRIM(COALESCE(p.product_type, \'\'))) AS product_type,
                         LOWER(TRIM(p.unit)) AS unit
                  FROM cart_items ci
@@ -317,6 +318,7 @@ try {
                    AND p.catalog_product_id = ?
                    AND LOWER(TRIM(COALESCE(p.product_type, \'\'))) = ?
                    AND LOWER(TRIM(p.unit)) = ?
+                   AND p.variant_attributes = CAST(? AS JSONB)
                    AND p.is_active = TRUE
                    AND p.stock_quantity >= ?
                    AND s.is_active = TRUE AND s.is_online = TRUE
@@ -327,6 +329,7 @@ try {
                 $cartItem['catalog_product_id'],
                 $cartItem['product_type'],
                 $cartItem['unit'],
+                $cartItem['variant_attributes'],
                 $cartItem['quantity'],
             ]);
             $offer = $offerStatement->fetch();
@@ -840,8 +843,12 @@ try {
               AND s.longitude BETWEEN -180 AND 180
             ),
             eligible_products AS (
-                SELECT p.id, p.catalog_product_id, p.name, p.product_type, p.description,
-                       p.price, p.compare_at_price, p.stock_quantity, p.unit, p.images,
+                SELECT p.id, p.catalog_product_id, p.name, p.product_type_id,
+                       p.product_type AS variant_name,
+                       COALESCE(NULLIF(BTRIM(pt.name), \'\'), NULLIF(BTRIM(p.product_type), \'\')) AS product_type,
+                       p.variant_attributes, p.description,
+                       p.price, p.packaging_charge_enabled, p.packaging_charge,
+                       p.compare_at_price, p.stock_quantity, p.unit, p.images,
                        c.id AS category_id, c.name AS category,
                        s.id AS shop_id, s.name AS shop_name, s.slug AS shop_slug,
                        ROUND(s.distance_km::numeric, 1) AS distance_km,
@@ -849,6 +856,7 @@ try {
                 FROM nearby_shops s
                 JOIN products p ON p.shop_id = s.id
                 JOIN product_categories c ON c.id = p.category_id
+                LEFT JOIN product_types pt ON pt.id = p.product_type_id
                 WHERE s.distance_km <= CAST(? AS DOUBLE PRECISION)
                   AND p.is_active = TRUE
                   AND p.stock_quantity > 0
@@ -882,30 +890,33 @@ try {
                 SELECT eligible_products.*,
                        MIN(price) OVER (
                            PARTITION BY catalog_product_id,
-                               LOWER(COALESCE(NULLIF(BTRIM(product_type), \'\'), \'\')),
+                               LOWER(COALESCE(NULLIF(BTRIM(variant_name), \'\'), \'\')),
                                LOWER(BTRIM(COALESCE(unit, \'\')))
                        ) AS min_price,
                        MAX(price) OVER (
                            PARTITION BY catalog_product_id,
-                               LOWER(COALESCE(NULLIF(BTRIM(product_type), \'\'), \'\')),
+                               LOWER(COALESCE(NULLIF(BTRIM(variant_name), \'\'), \'\')),
                                LOWER(BTRIM(COALESCE(unit, \'\')))
                        ) AS max_price,
                        COUNT(*) OVER (
                            PARTITION BY catalog_product_id,
-                               LOWER(COALESCE(NULLIF(BTRIM(product_type), \'\'), \'\')),
+                               LOWER(COALESCE(NULLIF(BTRIM(variant_name), \'\'), \'\')),
                                LOWER(BTRIM(COALESCE(unit, \'\')))
                        ) AS offer_count,
                        ROW_NUMBER() OVER (
                            PARTITION BY catalog_product_id,
-                               LOWER(COALESCE(NULLIF(BTRIM(product_type), \'\'), \'\')),
+                               LOWER(COALESCE(NULLIF(BTRIM(variant_name), \'\'), \'\')),
                                LOWER(BTRIM(COALESCE(unit, \'\')))
-                           ORDER BY price ASC, distance_km ASC NULLS LAST,
+                           ORDER BY (price
+                                        + CASE WHEN packaging_charge_enabled THEN packaging_charge ELSE 0 END) ASC,
+                                    distance_km ASC NULLS LAST,
                                     stock_quantity DESC, shop_id, id
                        ) AS offer_rank
                 FROM eligible_products
             )
-            SELECT id, catalog_product_id, name, product_type, description,
-                   price, min_price, max_price, offer_count, compare_at_price, stock_quantity,
+            SELECT id, catalog_product_id, name, product_type_id, variant_name, product_type, variant_attributes, description,
+                   price, packaging_charge_enabled, packaging_charge,
+                   min_price, max_price, offer_count, compare_at_price, stock_quantity,
                    unit, images, category_id, category, shop_slug, distance_km,
                    is_featured, created_at
             FROM ranked_products
@@ -924,8 +935,23 @@ try {
     }
 
     foreach ($products as &$product) {
+        $product['packaging_charge_enabled'] = in_array(
+            $product['packaging_charge_enabled'],
+            [true, 1, '1', 't', 'true'],
+            true
+        );
+        $product['packaging_charge'] = $product['packaging_charge_enabled']
+            ? (float)$product['packaging_charge']
+            : 0.0;
         $images = json_decode((string)$product['images'], true, 512, JSON_THROW_ON_ERROR);
         $product['images'] = is_array($images) ? $images : [];
+        $variantAttributes = json_decode(
+            (string)($product['variant_attributes'] ?? '{}'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        $product['variant_attributes'] = is_array($variantAttributes) ? $variantAttributes : [];
         $product['store_url'] = getPublicStoreUrl((string)$product['shop_slug']);
     }
     unset($product);

@@ -280,6 +280,35 @@ if ($categoryNameJson === false) {
             -webkit-line-clamp: 2;
         }
         .product-unit { margin: 5px 0 8px; color: var(--muted); font-size: .77rem; }
+        .variant-dialog {
+            width: min(460px, calc(100% - 28px));
+            padding: 0;
+            border: 0;
+            border-radius: 16px;
+            box-shadow: 0 25px 80px rgba(15, 35, 22, .25);
+        }
+        .variant-dialog::backdrop { background: rgba(12, 24, 16, .48); backdrop-filter: blur(3px); }
+        .variant-dialog-content { padding: 22px; }
+        .variant-dialog-content h2 { margin: 0 0 6px; font-size: 1.15rem; }
+        .variant-dialog-content > p { margin: 0 0 14px; color: var(--muted); font-size: .86rem; }
+        .variant-options { display: grid; gap: 8px; }
+        .variant-option {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 10px;
+            padding: 11px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        .variant-option:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
+        .variant-option-name { min-width: 0; font-size: .86rem; font-weight: 700; }
+        .variant-option-price { font-size: .82rem; font-weight: 700; white-space: nowrap; }
+        .variant-dialog-actions { display: flex; gap: 10px; margin-top: 16px; }
+        .variant-dialog-actions button { flex: 1; min-height: 42px; border-radius: 9px; font-weight: 700; cursor: pointer; }
+        .variant-dialog-cancel { border: 1px solid var(--line); color: var(--ink); background: #fff; }
+        .variant-dialog-confirm { border: 0; color: #fff; background: var(--green); }
         .price-row { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
         .product-price { font-size: 1rem; font-weight: 800; }
         .product-price-note { margin: 4px 0 8px; color: var(--muted); font-size: .72rem; line-height: 1.35; }
@@ -504,6 +533,18 @@ if ($categoryNameJson === false) {
         </div>
     </dialog>
 
+    <dialog id="variantDialog" class="variant-dialog" aria-labelledby="variantDialogTitle">
+        <form method="dialog" class="variant-dialog-content" id="variantDialogForm">
+            <h2 id="variantDialogTitle">Choose a variant</h2>
+            <p id="variantDialogProductName"></p>
+            <div class="variant-options" id="variantOptions"></div>
+            <div class="variant-dialog-actions">
+                <button type="button" class="variant-dialog-cancel" id="variantDialogCancel">Cancel</button>
+                <button type="submit" class="variant-dialog-confirm" id="variantDialogConfirm">Add to cart</button>
+            </div>
+        </form>
+    </dialog>
+
     <script>
         const categoryName = <?php echo $categoryNameJson; ?>;
         const catalogEndpoint = '/dukaan/api/customer-catalog.php';
@@ -520,6 +561,12 @@ if ($categoryNameJson === false) {
         const locationButton = document.getElementById('locationButton');
         const locationValue = document.getElementById('locationValue');
         const priceInfoDialog = document.getElementById('priceInfoDialog');
+        const variantDialog = document.getElementById('variantDialog');
+        const variantDialogForm = document.getElementById('variantDialogForm');
+        const variantDialogProductName = document.getElementById('variantDialogProductName');
+        const variantOptions = document.getElementById('variantOptions');
+        const variantDialogConfirm = document.getElementById('variantDialogConfirm');
+        const variantDialogCancel = document.getElementById('variantDialogCancel');
         const locationCacheKey = 'buddydukaan-shop-location';
         const cartQuantities = new Map();
         const productControls = new Map();
@@ -536,6 +583,7 @@ if ($categoryNameJson === false) {
         let loadedProducts = 0;
         let nextProductGroupId = 0;
         let selectedProductType = '';
+        let pendingVariantProduct = null;
 
         function setCartCount(count) {
             cartCount.textContent = String(Number(count) || 0);
@@ -590,6 +638,15 @@ if ($categoryNameJson === false) {
                 ? formatPrice(minimum)
                 : `${formatPrice(minimum)} – ${formatPrice(maximum)}`;
             return `${range}${product.unit ? ` / ${product.unit}` : ''}`;
+        }
+
+        function formatVariantPriceRange(variants) {
+            const prices = variants.map(variant => Number(variant.price));
+            const minimum = Math.min(...prices);
+            const maximum = Math.max(...prices);
+            return minimum === maximum
+                ? formatPrice(minimum)
+                : `${formatPrice(minimum)} – ${formatPrice(maximum)}`;
         }
 
         function getProductImageCandidates(value) {
@@ -783,6 +840,9 @@ if ($categoryNameJson === false) {
         }
 
         function renderCartControl(product, control, status) {
+            const productGroup = product;
+            const variants = Array.isArray(product.variants) ? product.variants : [product];
+            product = variants[0];
             const productId = String(product.id);
             const quantity = cartQuantities.get(productId) || 0;
             const busy = busyProducts.has(productId);
@@ -794,7 +854,7 @@ if ($categoryNameJson === false) {
                 addButton.className = 'add-button';
                 addButton.textContent = busy ? 'Adding...' : 'ADD';
                 addButton.disabled = busy;
-                addButton.addEventListener('click', () => changeProductQuantity(product, 1));
+                addButton.addEventListener('click', () => openVariantDialog(productGroup));
                 control.appendChild(addButton);
                 return;
             }
@@ -826,10 +886,12 @@ if ($categoryNameJson === false) {
             control.appendChild(stepper);
         }
 
-        function createProductCard(product) {
+        function createProductCard(productGroup) {
+            const variants = Array.isArray(productGroup.variants) ? productGroup.variants : [productGroup];
+            const product = variants[0];
             const card = document.createElement('article');
             card.className = 'product-card';
-            card.dataset.productId = String(product.id);
+            card.dataset.catalogProductId = String(product.catalog_product_id);
 
             const imageFrame = document.createElement('div');
             imageFrame.className = 'product-image';
@@ -871,14 +933,31 @@ if ($categoryNameJson === false) {
 
             const unit = document.createElement('p');
             unit.className = 'product-unit';
-            unit.textContent = product.unit || 'per item';
+            unit.textContent = variants.length > 1
+                ? `${variants.length} variants available`
+                : product.unit || 'per item';
 
             const priceRow = document.createElement('div');
             priceRow.className = 'price-row';
             const price = document.createElement('span');
             price.className = 'product-price';
-            price.textContent = formatPriceRange(product);
+            price.textContent = variants.length > 1
+                ? formatVariantPriceRange(variants)
+                : formatPriceRange(product);
             priceRow.appendChild(price);
+
+            const packagingNote = document.createElement('p');
+            packagingNote.className = 'product-price-note';
+            const packagingOffers = variants.filter(variant =>
+                variant.packaging_charge_enabled && Number(variant.packaging_charge) > 0
+            );
+            if (packagingOffers.length === 1 && variants.length === 1) {
+                packagingNote.textContent = 'Packaging: '
+                    + formatPrice(packagingOffers[0].packaging_charge)
+                    + ' per unit, added separately at checkout';
+            } else if (packagingOffers.length > 0) {
+                packagingNote.textContent = 'Packaging charges may apply to the selected variant; shown separately at checkout';
+            }
 
             let priceNote = null;
             if (Number(product.offer_count) > 1) {
@@ -898,28 +977,88 @@ if ($categoryNameJson === false) {
             status.className = 'cart-status';
             status.setAttribute('role', 'status');
             status.setAttribute('aria-live', 'polite');
-            productControls.set(String(product.id), { product, control, status });
-            renderCartControl(product, control, status);
+            const entry = { product, productGroup, control, status };
+            variants.forEach(variant => productControls.set(String(variant.id), entry));
+            renderCartControl(productGroup, control, status);
 
             info.append(name, unit, priceRow);
+            if (packagingNote.textContent) info.appendChild(packagingNote);
             if (priceNote) info.appendChild(priceNote);
             info.append(control, status);
             card.append(imageFrame, info);
             return card;
         }
 
+        function openVariantDialog(productGroup) {
+            const variants = Array.isArray(productGroup.variants) ? productGroup.variants : [productGroup];
+            if (variants.length === 1) {
+                changeProductQuantity(variants[0], 1);
+                return;
+            }
+            pendingVariantProduct = productGroup;
+            variantDialogProductName.textContent = variants[0].name;
+            variantOptions.replaceChildren();
+            variants.forEach((variant, index) => {
+                const label = document.createElement('label');
+                label.className = 'variant-option';
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'selected_variant';
+                radio.value = String(index);
+                radio.required = true;
+                if (index === 0) radio.checked = true;
+                const name = document.createElement('span');
+                name.className = 'variant-option-name';
+                name.textContent = variant.variant_name
+                    || variant.product_type
+                    || variant.unit
+                    || 'Variant ' + (index + 1);
+                const price = document.createElement('span');
+                price.className = 'variant-option-price';
+                price.textContent = formatPrice(variant.price)
+                    + (variant.packaging_charge_enabled && Number(variant.packaging_charge) > 0
+                        ? ' + ' + formatPrice(variant.packaging_charge) + ' packaging/unit'
+                        : '');
+                label.append(radio, name, price);
+                variantOptions.appendChild(label);
+            });
+            variantDialogConfirm.disabled = false;
+            variantDialog.showModal();
+        }
+
+        variantDialogCancel.addEventListener('click', () => {
+            pendingVariantProduct = null;
+            variantDialog.close();
+        });
+        variantDialog.addEventListener('close', () => {
+            pendingVariantProduct = null;
+        });
+        variantDialogForm.addEventListener('submit', event => {
+            event.preventDefault();
+            const selected = variantDialogForm.querySelector('input[name="selected_variant"]:checked');
+            if (!selected || !pendingVariantProduct) return;
+            const variants = pendingVariantProduct.variants || [pendingVariantProduct];
+            const selectedVariant = variants[Number(selected.value)];
+            pendingVariantProduct = null;
+            variantDialog.close();
+            changeProductQuantity(selectedVariant, 1);
+        });
+
         function appendProducts(products) {
-            const productsByType = new Map();
+            const productsByTypeAndCatalog = new Map();
             for (const product of products) {
                 const productType = String(product.product_type || '').trim() || 'Other products';
-                if (!productsByType.has(productType)) productsByType.set(productType, []);
-                productsByType.get(productType).push(product);
-            }
-            for (const [productType, typeProducts] of productsByType) {
-                const group = getProductTypeGrid(productType, typeProducts);
-                for (const product of typeProducts) {
-                    group.grid.appendChild(createProductCard(product));
+                const catalogId = String(product.catalog_product_id);
+                const groupKey = `${productType.toLocaleLowerCase()}::${catalogId}`;
+                if (!productsByTypeAndCatalog.has(groupKey)) {
+                    productsByTypeAndCatalog.set(groupKey, []);
                 }
+                productsByTypeAndCatalog.get(groupKey).push(product);
+            }
+            for (const variants of productsByTypeAndCatalog.values()) {
+                const productType = String(variants[0].product_type || '').trim() || 'Other products';
+                const group = getProductTypeGrid(productType, variants);
+                group.grid.appendChild(createProductCard({ variants }));
             }
             if (selectedProductType) setActiveProductType(selectedProductType);
         }
@@ -1028,6 +1167,7 @@ if ($categoryNameJson === false) {
             const currentQuantity = cartQuantities.get(productId) || 0;
             const entry = productControls.get(productId);
             if (!entry) return;
+            entry.product = product;
 
             busyProducts.add(productId);
             entry.status.textContent = '';
@@ -1101,7 +1241,7 @@ if ($categoryNameJson === false) {
                     }
                 }
                 for (const entry of productControls.values()) {
-                    renderCartControl(entry.product, entry.control, entry.status);
+                    renderCartControl(entry.productGroup, entry.control, entry.status);
                 }
             } catch (error) {
                 console.error('Could not initialize account and cart controls:', error);

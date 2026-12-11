@@ -28,8 +28,9 @@ try {
                 COALESCE(allocation.delivery_contribution, 0) AS delivery_contribution,
                 COALESCE(allocation.store_delivery_fee, 0) AS store_delivery_fee,
                 allocation.customer_selected,
+                allocation.delivery_mode,
                 item.product_name, item.product_type, item.unit, item.quantity,
-                item.unit_price, item.line_total
+                item.unit_price, item.packaging_charge, item.line_total
          FROM customer_order_items AS item
          JOIN customer_orders AS orders ON orders.id = item.order_id
          LEFT JOIN customer_order_shop_allocations AS allocation
@@ -58,6 +59,7 @@ try {
                     [true, 1, '1', 't', 'true'],
                     true
                 ),
+                'delivery_mode' => (string)($row['delivery_mode'] ?? 'buddydukaan'),
                 'items' => [],
             ];
         }
@@ -67,6 +69,7 @@ try {
             'unit' => (string)$row['unit'],
             'quantity' => (int)$row['quantity'],
             'unit_price' => (float)$row['unit_price'],
+            'packaging_charge' => (float)$row['packaging_charge'],
             'line_total' => (float)$row['line_total'],
         ];
     }
@@ -132,20 +135,25 @@ function shopOrderEscape($value): string
                             <h2><?= shopOrderEscape($order['reference']) ?></h2>
                             <div class="muted"><?= shopOrderEscape(date('M j, Y, g:i A', strtotime($order['created_at']))) ?></div>
                         </div>
-                        <span class="chip"><?= shopOrderEscape(ucwords(str_replace('_', ' ', $order['tracking_status'] ?? $order['status']))) ?></span>
+                        <span class="chip">
+                            <?= shopOrderEscape($order['delivery_mode'] === 'self_delivery'
+                                ? 'Shopkeeper delivery'
+                                : ucwords(str_replace('_', ' ', $order['tracking_status'] ?? $order['status']))) ?>
+                        </span>
                     </div>
                     <?php if ($order['customer_selected']): ?>
                         <p class="help">The customer requested this store for at least one product.</p>
                     <?php endif; ?>
                     <div style="overflow-x:auto;">
                         <table>
-                            <thead><tr><th>Product</th><th>Quantity</th><th class="amount">Unit price</th><th class="amount">Line total</th></tr></thead>
+                            <thead><tr><th>Product</th><th>Quantity</th><th class="amount">Unit price</th><th class="amount">Packaging/unit</th><th class="amount">Line total</th></tr></thead>
                             <tbody>
                             <?php foreach ($order['items'] as $item): ?>
                                 <tr>
                                     <td><?= shopOrderEscape($item['name']) ?><?= $item['product_type'] !== '' ? ' · ' . shopOrderEscape($item['product_type']) : '' ?></td>
                                     <td><?= (int)$item['quantity'] ?> <?= shopOrderEscape($item['unit']) ?></td>
                                     <td class="amount">₹<?= number_format($item['unit_price'], 2) ?></td>
+                                    <td class="amount">₹<?= number_format($item['packaging_charge'], 2) ?></td>
                                     <td class="amount">₹<?= number_format($item['line_total'], 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>

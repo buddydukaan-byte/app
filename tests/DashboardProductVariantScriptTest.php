@@ -1,0 +1,64 @@
+<?php
+
+$dashboard = file_get_contents(__DIR__ . '/../dukaan/Dashboard.php');
+if ($dashboard === false) {
+    throw new RuntimeException('Dashboard could not be read.');
+}
+
+if (!preg_match_all('/<script(?:[^>]*)>([\s\S]*?)<\/script>/', $dashboard, $matches)) {
+    throw new RuntimeException('Dashboard scripts could not be found.');
+}
+
+$script = implode("\n", array_map(
+    static function (string $source): string {
+        return preg_replace(
+            ['/<\?php[\s\S]*?\?>/', '/<\?=[\s\S]*?\?>/'],
+            ['null', '[]'],
+            $source
+        ) ?? '';
+    },
+    $matches[1]
+));
+
+$scriptPath = __DIR__ . '/dashboard-product-variant-script.js';
+file_put_contents($scriptPath, $script);
+$output = [];
+$exitCode = 0;
+exec('node --check ' . escapeshellarg($scriptPath), $output, $exitCode);
+unlink($scriptPath);
+
+if ($exitCode !== 0) {
+    throw new RuntimeException(implode("\n", $output));
+}
+if (!str_contains($script, 'function buildCategoryProductType')) {
+    throw new RuntimeException('The category product-type builder is missing.');
+}
+if (!str_contains(
+    $script,
+    'form.dataset.categoryName = categoryName;'
+)) {
+    throw new RuntimeException('The selected category is not established before variant collection.');
+}
+if (!str_contains($script, 'data.set(\'variants\', JSON.stringify(variants));')) {
+    throw new RuntimeException('The complete variant payload is not submitted.');
+}
+if (!str_contains($script, 'id="product-type-trigger"')
+    || !str_contains($script, 'id="product-type-search"')) {
+    throw new RuntimeException('The searchable product type dropdown is missing.');
+}
+if (!str_contains($script, 'name="new_product_type_name"')) {
+    throw new RuntimeException('The new product type input is not submitted by the form.');
+}
+if (!str_contains(
+    $script,
+    'selectedNewTypeName !== \'\' && !document.getElementById(\'product_type_id\').value'
+)) {
+    throw new RuntimeException('The save payload does not handle a new product type without an ID.');
+}
+if (!str_contains($script, 'Add a per-unit packaging charge')
+    || !str_contains($script, 'packaging_charge_enabled: packagingChargeEnabled')
+    || !str_contains($script, 'packaging_charge: packagingCharge')) {
+    throw new RuntimeException('Packaging charge options are missing from product variant editing and save.');
+}
+
+echo "Dashboard product variant script test passed.\n";

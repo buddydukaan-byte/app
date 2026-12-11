@@ -9,6 +9,7 @@ require_once __DIR__ . '/../src/Database.php';
 require_once __DIR__ . '/../src/OrderOptimization.php';
 require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
 require_once __DIR__ . '/../src/CartOrderQuote.php';
+require_once __DIR__ . '/../src/ShopDeliverySettings.php';
 
 function cartPreviewRespond(int $status, array $response): void
 {
@@ -59,6 +60,7 @@ if ($addressId === false || $addressId < 1) {
 
 try {
     $pdo = Database::getConnection();
+    ShopDeliverySettings::ensureSchema($pdo);
     $addressStatement = $pdo->prepare(
         'SELECT recipient_name, phone, address_line1, address_line2, landmark,
                 city, state, pincode, country, latitude, longitude
@@ -143,6 +145,12 @@ try {
                 'latitude' => (float)$offer['latitude'],
                 'longitude' => (float)$offer['longitude'],
                 'customer_selected' => false,
+                'delivery_mode' => (string)$offer['delivery_mode'],
+                'minimum_order_amount' => 0.0,
+                'minimum_order_met' => true,
+                'delivery_fee' => 0.0,
+                'free_delivery_above' => 0.0,
+                'self_delivery_fee' => 0.0,
                 'items' => [],
             ];
         }
@@ -155,27 +163,64 @@ try {
             'unit' => (string)$offer['unit'],
             'quantity' => (int)$offer['quantity'],
             'unit_price' => (float)$offer['price'],
+            'packaging_charge' => (float)$offer['packaging_charge'],
+            'packaging_line_total' => (float)$offer['packaging_line_total'],
             'line_total' => (float)$offer['line_total'],
             'customer_selected' => $offer['customer_selected'],
         ];
     }
 
-    $shopsInRouteOrder = [];
+    $selfDeliveryBreakdown = $simulation['self_delivery_fee_breakdown'] ?? [];
+    foreach ($selfDeliveryBreakdown as $shopId => $breakdown) {
+        if (!isset($shopsById[(int)$shopId])) {
+            throw new RuntimeException('The optimizer returned an unknown self-delivery store.');
+        }
+        $shopsById[(int)$shopId]['minimum_order_amount'] = (float)$breakdown['minimum_order_amount'];
+        $shopsById[(int)$shopId]['minimum_order_met'] = (bool)$breakdown['minimum_order_met'];
+        $shopsById[(int)$shopId]['delivery_fee'] = (float)$breakdown['delivery_fee'];
+        $shopsById[(int)$shopId]['free_delivery_above'] = (float)$breakdown['free_delivery_above'];
+        $shopsById[(int)$shopId]['self_delivery_fee'] = (float)$breakdown['fee_charged'];
+    }
+    foreach ($selfDeliveryBreakdown as $breakdown) {
+        if (!(bool)$breakdown['minimum_order_met']) {
+            cartPreviewRespond(422, [
+                'success' => false,
+                'message' => $breakdown['shop_name'] . ' requires a minimum order of ₹'
+                    . number_format((float)$breakdown['minimum_order_amount'], 2)
+                    . ' for shop-delivery.',
+            ]);
+        }
+    }
+
+    $platformShopsInRouteOrder = [];
     foreach ($simulation['optimized_shop_order'] as $pickupOrder => $shopId) {
         if (!isset($shopsById[$shopId])) {
             throw new RuntimeException('The optimized route references an unknown pickup store.');
         }
         $shop = $shopsById[$shopId];
         $shop['pickup_order'] = $pickupOrder + 1;
-        $shopsInRouteOrder[] = $shop;
+        $platformShopsInRouteOrder[] = $shop;
     }
+    $selfDeliveryShops = array_values(array_filter(
+        $shopsById,
+        static function (array $shop): bool {
+            return $shop['delivery_mode'] === 'self_delivery';
+        }
+    ));
+    $shopsInRouteOrder = array_merge($platformShopsInRouteOrder, $selfDeliveryShops);
 
     $deliveryFee = (float)$simulation['customer_delivery_fee'];
     $handlingFee = (float)$simulation['handling_fee'];
     $platformFee = (float)$selection['settings']['platform_fee'];
     $storeSurcharge = (float)$simulation['customer_selected_store_surcharge'];
-    $storeDeliveryFees = 0.0;
+    $storeDeliveryFees = (float)$simulation['self_delivery_fees'];
     $subtotal = (float)$simulation['product_cost'];
+    $packagingCharges = array_sum(array_map(
+        static function (array $offer): float {
+            return (float)$offer['packaging_line_total'];
+        },
+        $simulation['offers']
+    ));
     $total = round(
         $subtotal + $storeDeliveryFees + $deliveryFee + $handlingFee + $platformFee + $storeSurcharge,
         2
@@ -200,7 +245,9 @@ try {
         'created_at' => time(),
         'expires_at' => time() + 600,
         'subtotal' => round($subtotal, 2),
+        'packaging_charges' => round($packagingCharges, 2),
         'store_delivery_fees' => round($storeDeliveryFees, 2),
+        'self_delivery_fees' => round($storeDeliveryFees, 2),
         'delivery_fee' => round($deliveryFee, 2),
         'handling_fee' => round($handlingFee, 2),
         'platform_fee' => round($platformFee, 2),
@@ -231,6 +278,7 @@ try {
         'quote_id' => $quoteId,
         'expires_at' => $quote['expires_at'],
         'subtotal' => $quote['subtotal'],
+        'packaging_charges' => $quote['packaging_charges'],
         'store_delivery_fees' => $quote['store_delivery_fees'],
         'delivery_fee' => $quote['delivery_fee'],
         'handling_fee' => $quote['handling_fee'],
@@ -248,6 +296,12 @@ try {
         'delivery_route_distance_km' => $quote['delivery_route_distance_km'],
         'offers' => $quote['offers'],
         'shops' => $quote['shops'],
+        'self_delivery_shops' => array_values(array_filter(
+            $quote['shops'],
+            static function (array $shop): bool {
+                return $shop['delivery_mode'] === 'self_delivery';
+            }
+        )),
         'delivery_allocation' => $quote['delivery_allocation'],
     ]);
 } catch (InvalidArgumentException $exception) {

@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/ShopDeliverySettings.php';
 
 use Dotenv\Dotenv;
 use PHPMailer\PHPMailer\PHPMailer;
@@ -115,6 +116,7 @@ class Auth
          */
                 public function createShop(int $userId, array $shopData): array
         {
+                    ShopDeliverySettings::ensureSchema($this->db);
             $slug = $shopData['slug'] ?? $this->generateSlug($shopData['name'] ?? 'shop');
         
             $workingDays = $shopData['working_days'] ?? [1,2,3,4,5,6,7];
@@ -131,9 +133,9 @@ class Auth
                                 latitude, longitude, phone, email,
                                 gst_number, delivery_radius_km,
                                 min_order_amount, delivery_fee,
-                                free_delivery_above, opening_time,
+                                free_delivery_above, delivery_mode, opening_time,
                                 closing_time, working_days
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id'
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id'
                         );
                         $stmt->execute([
                             $userId,
@@ -154,6 +156,7 @@ class Auth
                             $shopData['min_order_amount'] ?? 0,
                             $shopData['delivery_fee'] ?? 0,
                             $shopData['free_delivery_above'] ?? 0,
+                            $shopData['delivery_mode'] ?? 'buddydukaan',
                             $shopData['opening_time'] ?? '09:00',
                             $shopData['closing_time'] ?? '22:00',
                             $workingDays
@@ -234,6 +237,7 @@ class Auth
                  */
                 public function updateShop(int $userId, array $shopData, ?int $shopId = null): array
                 {
+                    ShopDeliverySettings::ensureSchema($this->db);
                     // If shopId is provided, use it; otherwise get the first shop for the user
                     if ($shopId !== null) {
                         $stmt = $this->db->prepare('SELECT id, slug, logo_url FROM shops WHERE id = ? AND user_id = ? AND is_active = TRUE');
@@ -270,7 +274,7 @@ class Auth
                                 latitude = ?, longitude = ?, phone = ?, email = ?, 
                                 gst_number = ?, delivery_radius_km = ?, 
                                 min_order_amount = ?, delivery_fee = ?, 
-                                free_delivery_above = ?, opening_time = ?, 
+                                free_delivery_above = ?, delivery_mode = ?, opening_time = ?,
                                 closing_time = ?, working_days = ?, 
                                 updated_at = NOW()
                             WHERE id = ? AND user_id = ?'
@@ -293,6 +297,7 @@ class Auth
                             $shopData['min_order_amount'] ?? 0,
                             $shopData['delivery_fee'] ?? 0,
                             $shopData['free_delivery_above'] ?? 0,
+                            $shopData['delivery_mode'] ?? 'buddydukaan',
                             $shopData['opening_time'] ?? '09:00',
                             $shopData['closing_time'] ?? '22:00',
                             $workingDays,

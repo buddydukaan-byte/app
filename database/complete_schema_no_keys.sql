@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS shops (
     min_order_amount DECIMAL(10, 2) DEFAULT 0,
     delivery_fee DECIMAL(10, 2) DEFAULT 0,
     free_delivery_above DECIMAL(10, 2) DEFAULT 0,
+    delivery_mode VARCHAR(20) NOT NULL DEFAULT 'buddydukaan'
+        CHECK (delivery_mode IN ('buddydukaan', 'self_delivery')),
     opening_time TIME DEFAULT '09:00',
     closing_time TIME DEFAULT '22:00',
     working_days INTEGER[] DEFAULT '{1,2,3,4,5,6,7}',
@@ -104,13 +106,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_name_lower
 -- Product catalog - shared products across stores (e.g., "Milk" under "Dairy Products")
 CREATE TABLE IF NOT EXISTS product_catalog (
     id BIGSERIAL,
-    category_id BIGINT,
+    product_category_id BIGINT,
+    product_type_id BIGINT,
     name VARCHAR(255),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_category_name_lower
-    ON product_catalog (category_id, LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_category_type_name_lower
+    ON product_catalog (product_category_id, COALESCE(product_type_id, 0), LOWER(name));
 
 -- ============================================================
 -- PRODUCTS (store-specific listings)
@@ -125,10 +128,14 @@ CREATE TABLE IF NOT EXISTS products (
     category_id BIGINT,
     product_type_id BIGINT,
     product_type VARCHAR(255),
+    variant_attributes JSONB DEFAULT '{}'::jsonb,
     name VARCHAR(255),
     category VARCHAR(100),
     description TEXT,
     price NUMERIC(10, 2),
+    packaging_charge_enabled BOOLEAN DEFAULT FALSE,
+    packaging_charge NUMERIC(10, 2) DEFAULT 0 CHECK (packaging_charge >= 0),
+    purchase_price NUMERIC(10, 2),
     compare_at_price NUMERIC(10, 2),
     stock_quantity INTEGER DEFAULT 0,
     unit VARCHAR(30) DEFAULT 'pcs',
@@ -140,6 +147,14 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS product_type VARCHAR(255);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS variant_attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(10, 2);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge NUMERIC(10, 2) NOT NULL DEFAULT 0
+        CHECK (packaging_charge >= 0);
 ALTER TABLE products DROP CONSTRAINT IF EXISTS products_shop_catalog_unique;
 
 CREATE INDEX IF NOT EXISTS idx_products_shop_active
@@ -163,7 +178,7 @@ CREATE INDEX IF NOT EXISTS idx_products_product_type
 
 CREATE TABLE IF NOT EXISTS product_types (
     id BIGSERIAL,
-    catalog_product_id BIGINT,
+    product_category_id BIGINT,
     name VARCHAR(255),
     description TEXT,
     brand VARCHAR(100),
@@ -178,14 +193,17 @@ CREATE TABLE IF NOT EXISTS product_types (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_product_types_catalog_name_unique
-    ON product_types (catalog_product_id, LOWER(name));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_types_category_name_unique
+    ON product_types (product_category_id, LOWER(name));
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_product
-    ON product_types (catalog_product_id);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_product
+    ON product_types (product_category_id);
 
-CREATE INDEX IF NOT EXISTS idx_product_types_catalog_active
-    ON product_types (catalog_product_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_product_types_category_active
+    ON product_types (product_category_id, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_product_catalog_type
+    ON product_catalog (product_type_id);
 
 -- ============================================================
 -- STORE PRODUCT TYPES (store-specific pricing/inventory for variants)
@@ -250,5 +268,5 @@ COMMENT ON TABLE shop_operating_hours IS 'Store operating hours per day of week'
 COMMENT ON TABLE product_categories IS 'Product categories (e.g., Dairy Products, Beverages)';
 COMMENT ON TABLE product_catalog IS 'Shared product catalog across all stores (e.g., Milk, Bread)';
 COMMENT ON TABLE products IS 'Store-specific product listings with price, stock, images';
-COMMENT ON TABLE product_types IS 'Product variants/types under catalog products (e.g., Amul Cow Milk, Amul Buffalo Milk under Milk)';
+COMMENT ON TABLE product_types IS 'Product types under categories (e.g., Amul Cow Milk, Amul Buffalo Milk under Dairy)';
 COMMENT ON TABLE store_product_types IS 'Store-specific pricing and inventory for product types';

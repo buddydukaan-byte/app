@@ -43,9 +43,14 @@ CREATE TABLE IF NOT EXISTS customer_order_items (
     unit VARCHAR(30) NOT NULL,
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_price NUMERIC(12, 2) NOT NULL CHECK (unit_price >= 0),
+    packaging_charge NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (packaging_charge >= 0),
     line_total NUMERIC(12, 2) NOT NULL CHECK (line_total >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE customer_order_items
+    ADD COLUMN IF NOT EXISTS packaging_charge NUMERIC(12, 2) NOT NULL DEFAULT 0
+        CHECK (packaging_charge >= 0);
 
 CREATE INDEX IF NOT EXISTS customer_order_items_order_idx
     ON customer_order_items (order_id, id);
