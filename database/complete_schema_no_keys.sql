@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS products (
     category VARCHAR(100),
     description TEXT,
     price NUMERIC(10, 2),
+    packaging_charge_enabled BOOLEAN DEFAULT FALSE,
+    packaging_charge NUMERIC(10, 2) DEFAULT 0 CHECK (packaging_charge >= 0),
     purchase_price NUMERIC(10, 2),
     compare_at_price NUMERIC(10, 2),
     stock_quantity INTEGER DEFAULT 0,
@@ -148,6 +150,11 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS product_type VARCHAR(255);
 ALTER TABLE products
     ADD COLUMN IF NOT EXISTS variant_attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(10, 2);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge NUMERIC(10, 2) NOT NULL DEFAULT 0
+        CHECK (packaging_charge >= 0);
 ALTER TABLE products DROP CONSTRAINT IF EXISTS products_shop_catalog_unique;
 
 CREATE INDEX IF NOT EXISTS idx_products_shop_active

@@ -30,7 +30,7 @@ try {
                 allocation.customer_selected,
                 allocation.delivery_mode,
                 item.product_name, item.product_type, item.unit, item.quantity,
-                item.unit_price, item.line_total
+                item.unit_price, item.packaging_charge, item.line_total
          FROM customer_order_items AS item
          JOIN customer_orders AS orders ON orders.id = item.order_id
          LEFT JOIN customer_order_shop_allocations AS allocation
@@ -69,6 +69,7 @@ try {
             'unit' => (string)$row['unit'],
             'quantity' => (int)$row['quantity'],
             'unit_price' => (float)$row['unit_price'],
+            'packaging_charge' => (float)$row['packaging_charge'],
             'line_total' => (float)$row['line_total'],
         ];
     }
@@ -145,13 +146,14 @@ function shopOrderEscape($value): string
                     <?php endif; ?>
                     <div style="overflow-x:auto;">
                         <table>
-                            <thead><tr><th>Product</th><th>Quantity</th><th class="amount">Unit price</th><th class="amount">Line total</th></tr></thead>
+                            <thead><tr><th>Product</th><th>Quantity</th><th class="amount">Unit price</th><th class="amount">Packaging/unit</th><th class="amount">Line total</th></tr></thead>
                             <tbody>
                             <?php foreach ($order['items'] as $item): ?>
                                 <tr>
                                     <td><?= shopOrderEscape($item['name']) ?><?= $item['product_type'] !== '' ? ' · ' . shopOrderEscape($item['product_type']) : '' ?></td>
                                     <td><?= (int)$item['quantity'] ?> <?= shopOrderEscape($item['unit']) ?></td>
                                     <td class="amount">₹<?= number_format($item['unit_price'], 2) ?></td>
+                                    <td class="amount">₹<?= number_format($item['packaging_charge'], 2) ?></td>
                                     <td class="amount">₹<?= number_format($item['line_total'], 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>

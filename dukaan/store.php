@@ -713,6 +713,10 @@ $cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
                             <div class="product-price-row">
                                 <div>
                                     <span class="product-price">₹<?= number_format($product['price'], 2) ?></span>
+                                    <?php if (in_array($product['packaging_charge_enabled'] ?? false, [true, 1, '1', 't', 'true'], true)
+                                        && (float)$product['packaging_charge'] > 0): ?>
+                                        <small class="product-packaging-fee">+ ₹<?= number_format((float)$product['packaging_charge'], 2) ?> packaging per unit</small>
+                                    <?php endif; ?>
                                     <?php if (!empty($product['compare_at_price']) && $product['compare_at_price'] > $product['price']): ?>
                                         <span class="product-original-price">₹<?= number_format($product['compare_at_price'], 2) ?></span>
                                     <?php endif; ?>

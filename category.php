@@ -946,6 +946,19 @@ if ($categoryNameJson === false) {
                 : formatPriceRange(product);
             priceRow.appendChild(price);
 
+            const packagingNote = document.createElement('p');
+            packagingNote.className = 'product-price-note';
+            const packagingOffers = variants.filter(variant =>
+                variant.packaging_charge_enabled && Number(variant.packaging_charge) > 0
+            );
+            if (packagingOffers.length === 1 && variants.length === 1) {
+                packagingNote.textContent = 'Packaging: '
+                    + formatPrice(packagingOffers[0].packaging_charge)
+                    + ' per unit, added separately at checkout';
+            } else if (packagingOffers.length > 0) {
+                packagingNote.textContent = 'Packaging charges may apply to the selected variant; shown separately at checkout';
+            }
+
             let priceNote = null;
             if (Number(product.offer_count) > 1) {
                 priceNote = document.createElement('p');
@@ -969,6 +982,7 @@ if ($categoryNameJson === false) {
             renderCartControl(productGroup, control, status);
 
             info.append(name, unit, priceRow);
+            if (packagingNote.textContent) info.appendChild(packagingNote);
             if (priceNote) info.appendChild(priceNote);
             info.append(control, status);
             card.append(imageFrame, info);
@@ -1001,7 +1015,10 @@ if ($categoryNameJson === false) {
                     || 'Variant ' + (index + 1);
                 const price = document.createElement('span');
                 price.className = 'variant-option-price';
-                price.textContent = formatPrice(variant.price);
+                price.textContent = formatPrice(variant.price)
+                    + (variant.packaging_charge_enabled && Number(variant.packaging_charge) > 0
+                        ? ' + ' + formatPrice(variant.packaging_charge) + ' packaging/unit'
+                        : '');
                 label.append(radio, name, price);
                 variantOptions.appendChild(label);
             });

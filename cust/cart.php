@@ -81,7 +81,8 @@ $statement = $pdo->prepare(
     'SELECT ci.product_id, ci.shop_id AS cart_shop_id, ci.selected_offer_product_id,
             ci.customer_selected_shop_id,
             ci.quantity,
-            p.catalog_product_id, p.name, p.product_type, p.category, p.price,
+            p.catalog_product_id, p.name, p.product_type, p.variant_attributes::text AS variant_attributes,
+            p.category, p.price,
             p.compare_at_price, p.unit, p.stock_quantity, p.images,
             s.name AS cart_shop_name
      FROM cart_items ci
@@ -105,7 +106,9 @@ $offersByVariant = [];
 if ($catalogIds !== []) {
     $placeholders = implode(', ', array_fill(0, count($catalogIds), '?'));
     $offerStatement = $pdo->prepare(
-        "SELECT p.id AS product_id, p.catalog_product_id, p.product_type, p.price,
+        "SELECT p.id AS product_id, p.catalog_product_id, p.product_type,
+                p.variant_attributes::text AS variant_attributes, p.price,
+                p.packaging_charge_enabled, p.packaging_charge,
                 p.unit, p.stock_quantity, s.id AS shop_id, s.name AS shop_name,
                 s.latitude, s.longitude,
                 s.delivery_fee, s.free_delivery_above, s.min_order_amount,
@@ -121,10 +124,19 @@ if ($catalogIds !== []) {
     foreach ($offerStatement->fetchAll() as $offer) {
         $variantKey = (int)$offer['catalog_product_id'] . '|'
             . strtolower(trim((string)($offer['product_type'] ?? ''))) . '|'
-            . strtolower(trim((string)($offer['unit'] ?? '')));
+            . strtolower(trim((string)($offer['unit'] ?? ''))) . '|'
+            . trim((string)($offer['variant_attributes'] ?? '{}'));
         $offer['latitude'] = $offer['latitude'] === null ? null : (float)$offer['latitude'];
         $offer['longitude'] = $offer['longitude'] === null ? null : (float)$offer['longitude'];
         $offer['price'] = (float)$offer['price'];
+        $offer['packaging_charge_enabled'] = in_array(
+            $offer['packaging_charge_enabled'],
+            [true, 1, '1', 't', 'true'],
+            true
+        );
+        $offer['packaging_charge'] = $offer['packaging_charge_enabled']
+            ? (float)$offer['packaging_charge']
+            : 0.0;
         $offer['delivery_fee'] = (float)$offer['delivery_fee'];
         $offer['free_delivery_above'] = (float)$offer['free_delivery_above'];
         $offer['min_order_amount'] = (float)$offer['min_order_amount'];
@@ -138,6 +150,7 @@ if ($catalogIds !== []) {
 
 $cartItems = [];
 $subtotal = 0;
+$packagingTotal = 0;
 $cartQuantity = 0;
 foreach ($cartRows as $cartRow) {
     $cartRow['product_id'] = (int)$cartRow['product_id'];
@@ -151,7 +164,8 @@ foreach ($cartRows as $cartRow) {
 
     $variantKey = (int)($cartRow['catalog_product_id'] ?? 0) . '|'
         . strtolower(trim((string)($cartRow['product_type'] ?? ''))) . '|'
-        . strtolower(trim((string)($cartRow['unit'] ?? '')));
+        . strtolower(trim((string)($cartRow['unit'] ?? ''))) . '|'
+        . trim((string)($cartRow['variant_attributes'] ?? '{}'));
     $offers = [];
     foreach ($offersByVariant[$variantKey] ?? [] as $offer) {
         if ($offer['stock_quantity'] >= $cartRow['quantity']) {
@@ -188,8 +202,8 @@ foreach ($cartRows as $cartRow) {
         usort($offers, static function (array $left, array $right): int {
             $leftPlatform = $left['delivery_mode'] === 'buddydukaan' ? 0 : 1;
             $rightPlatform = $right['delivery_mode'] === 'buddydukaan' ? 0 : 1;
-            $leftCost = $left['price'] + $left['delivery_fee'];
-            $rightCost = $right['price'] + $right['delivery_fee'];
+            $leftCost = $left['price'] + $left['packaging_charge'] + $left['delivery_fee'];
+            $rightCost = $right['price'] + $right['packaging_charge'] + $right['delivery_fee'];
             return ($leftPlatform <=> $rightPlatform)
                 ?: ($leftCost <=> $rightCost)
                 ?: ($left['product_id'] <=> $right['product_id']);
@@ -234,8 +248,9 @@ foreach ($cartRows as $cartRow) {
         }
     }
     if ($selectedOffer !== null) {
-        $lineSubtotal = $selectedOffer['price'] * $cartRow['quantity'];
+        $lineSubtotal = ($selectedOffer['price'] + $selectedOffer['packaging_charge']) * $cartRow['quantity'];
         $subtotal += $lineSubtotal;
+        $packagingTotal += $selectedOffer['packaging_charge'] * $cartRow['quantity'];
     }
     $cartQuantity += $cartRow['quantity'];
 }
@@ -755,6 +770,10 @@ $googleMapsMapIdJson = json_encode(
                             $images = $item['images'];
                             $imageUrl = isset($images[0]) && is_string($images[0]) ? $images[0] : '';
                             $displayPrice = $defaultOffer['price'] ?? null;
+                            $displayPackagingCharge = $defaultOffer['packaging_charge'] ?? 0;
+                            $displayLineTotal = $displayPrice === null
+                                ? null
+                                : ($displayPrice + $displayPackagingCharge) * $item['quantity'];
                             ?>
                             <article class="cart-item"
                                      data-product-id="<?= (int)$item['product_id'] ?>"
@@ -774,7 +793,8 @@ $googleMapsMapIdJson = json_encode(
                                         <p class="cart-item-type"><?= htmlspecialchars($item['category'], ENT_QUOTES, 'UTF-8') ?></p>
                                     <?php endif; ?>
                                     <p class="cart-item-price">₹<span class="unit-price"><?= $displayPrice === null ? '—' : number_format($displayPrice, 2) ?></span> <small>each</small></p>
-                                    <p class="cart-line-total"><?= $displayPrice === null ? 'No available offer for this quantity' : 'Line total: ' . '₹' . number_format($displayPrice * $item['quantity'], 2) ?></p>
+                                    <p class="cart-packaging" <?= $displayPackagingCharge > 0 ? '' : 'hidden' ?>>Packaging: ₹<?= number_format($displayPackagingCharge, 2) ?> per unit</p>
+                                    <p class="cart-line-total"><?= $displayPrice === null ? 'No available offer for this quantity' : 'Line total: ₹' . number_format($displayLineTotal, 2) ?></p>
                                 </div>
                                 <div class="cart-item-controls">
                                     <div class="quantity-control">
@@ -858,10 +878,14 @@ $googleMapsMapIdJson = json_encode(
                     <h2>Order Summary</h2>
                     <div class="summary-row">
                         <span>Products</span>
-                        <span id="productSubtotal">₹<?= number_format($subtotal, 2) ?></span>
+                        <span id="productSubtotal">₹<?= number_format($subtotal - $packagingTotal, 2) ?></span>
+                    </div>
+                    <div class="summary-row" id="packagingChargesRow" <?= $packagingTotal > 0 ? '' : 'hidden' ?>>
+                        <span>Packaging charges by shopkeeper</span>
+                        <span id="packagingChargesTotal">₹<?= number_format($packagingTotal, 2) ?></span>
                     </div>
                     <div class="summary-row">
-                        <span>Packaging and Handling</span>
+                        <span>Handling fee</span>
                         <span id="handlingTotal">₹<?= number_format($optimizationSettings['handling_fee'], 2) ?></span>
                     </div>
                     <div class="summary-row">
@@ -968,12 +992,31 @@ $googleMapsMapIdJson = json_encode(
             return item.current_offer || null;
         }
 
+        function formatOfferLineTotal(item, offer) {
+            const productTotal = Math.round(Number(offer.price) * item.quantity * 100) / 100;
+            const packagingTotal = Math.round(Number(offer.packaging_charge || 0) * item.quantity * 100) / 100;
+            const total = productTotal + packagingTotal;
+            return packagingTotal > 0
+                ? 'Products: ' + currency.format(productTotal)
+                    + ' · Packaging: ' + currency.format(packagingTotal)
+                    + ' · Total: ' + currency.format(total)
+                : 'Line total: ' + currency.format(total);
+        }
+
         function setSelectedOffer(item, offer, note) {
             const elements = cartItemElements.get(item.product_id);
             if (!elements) return;
             item.current_offer = offer;
             elements.select.value = offer ? String(offer.product_id) : '';
             elements.price.textContent = offer ? offer.price.toFixed(2) : '—';
+            const packagingCharge = offer ? Number(offer.packaging_charge) || 0 : 0;
+            elements.packaging.hidden = packagingCharge <= 0;
+            elements.packaging.textContent = packagingCharge > 0
+                ? 'Packaging: ' + currency.format(packagingCharge) + ' per unit'
+                : '';
+            elements.lineTotal.textContent = offer
+                ? formatOfferLineTotal(item, offer)
+                : 'No available offer for this quantity';
             elements.note.textContent = note || '';
             elements.note.classList.toggle('self-delivery-note', Boolean(offer && offer.delivery_mode === 'self_delivery'));
         }
@@ -1002,6 +1045,9 @@ $googleMapsMapIdJson = json_encode(
                 const option = document.createElement('option');
                 option.value = String(offer.product_id);
                 option.textContent = offer.shop_name + ' · ' + currency.format(offer.price)
+                    + (Number(offer.packaging_charge) > 0
+                        ? ' + ' + currency.format(offer.packaging_charge) + ' packaging/unit'
+                        : '')
                     + (offer.delivery_mode === 'self_delivery' ? ' · Shop delivery' : ' · BuddyDukaan delivery');
                 elements.select.appendChild(option);
             });
@@ -1030,10 +1076,20 @@ $googleMapsMapIdJson = json_encode(
                 : cartData.filter(item => !item.removed).reduce((total, item) => {
                     const offer = selectedOffer(item);
                     return total + (offer
-                        ? Math.round(Number(offer.price) * item.quantity * 100) / 100
+                        ? Math.round((Number(offer.price) + Number(offer.packaging_charge || 0))
+                            * item.quantity * 100) / 100
+                        : 0);
+                }, 0);
+            const packagingCharges = deliveryQuote
+                ? Number(deliveryQuote.packaging_charges || 0)
+                : cartData.filter(item => !item.removed).reduce((total, item) => {
+                    const offer = selectedOffer(item);
+                    return total + (offer
+                        ? Math.round(Number(offer.packaging_charge || 0) * item.quantity * 100) / 100
                         : 0);
                 }, 0);
             const roundedSubtotal = Math.round(summarySubtotal * 100) / 100;
+            const productSubtotal = Math.max(0, roundedSubtotal - packagingCharges);
             const qualifiesForFreeDelivery = roundedSubtotal >= minimumFreeDeliverySubtotal;
             const deliveryAmount = deliveryQuote
                 ? Number(deliveryQuote.delivery_fee)
@@ -1054,8 +1110,10 @@ $googleMapsMapIdJson = json_encode(
                 )
                     + ' more in products to get free delivery.';
             let hasSurchargeToConfirm = false;
+            document.getElementById('productSubtotal').textContent = currency.format(productSubtotal);
+            document.getElementById('packagingChargesRow').hidden = packagingCharges <= 0;
+            document.getElementById('packagingChargesTotal').textContent = currency.format(packagingCharges);
             if (deliveryQuote) {
-                document.getElementById('productSubtotal').textContent = currency.format(deliveryQuote.subtotal);
                 document.getElementById('handlingTotal').textContent = currency.format(deliveryQuote.handling_fee);
                 document.getElementById('storeDeliveryTotal').textContent =
                     currency.format(deliveryQuote.store_delivery_fees);
@@ -1253,7 +1311,10 @@ $googleMapsMapIdJson = json_encode(
             (shop.items || []).forEach(item => {
                 const row = document.createElement('li');
                 row.textContent = item.quantity + ' × ' + item.name
-                    + ' · ' + currency.format(item.line_total);
+                    + ' · ' + currency.format(item.line_total)
+                    + (Number(item.packaging_line_total) > 0
+                        ? ' (includes ' + currency.format(item.packaging_line_total) + ' packaging)'
+                        : '');
                 list.appendChild(row);
             });
             content.appendChild(list);
@@ -1398,7 +1459,7 @@ $googleMapsMapIdJson = json_encode(
                     const elements = cartItemElements.get(item.product_id);
                     elements.preferenceButton.hidden = !item.customer_selected_shop_id;
                     elements.note.classList.remove('unavailable');
-                    elements.lineTotal.textContent = 'Line total: ' + currency.format(offer.line_total);
+                    elements.lineTotal.textContent = formatOfferLineTotal(item, offer);
                 });
                 const surchargeCheckbox = document.getElementById('confirmStoreSurcharge');
                 if (Number(result.selected_store_surcharge) > 0) surchargeCheckbox.checked = false;
@@ -1480,6 +1541,7 @@ $googleMapsMapIdJson = json_encode(
                 select: article.querySelector('.store-offer-select'),
                 price: article.querySelector('.unit-price'),
                 lineTotal: article.querySelector('.cart-line-total'),
+                packaging: article.querySelector('.cart-packaging'),
                 note: article.querySelector('.offer-note'),
                 preferenceButton: article.querySelector('.offer-preference')
             });

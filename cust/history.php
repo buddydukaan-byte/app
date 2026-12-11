@@ -74,7 +74,7 @@ try {
         $placeholders = implode(', ', array_fill(0, count($orderIds), '?'));
         $itemStatement = $pdo->prepare(
             "SELECT order_id, product_name, shop_name, product_type, unit,
-                    quantity, unit_price, line_total
+                    quantity, unit_price, packaging_charge, line_total
              FROM customer_order_items
              WHERE order_id IN ({$placeholders})
              ORDER BY order_id, id"
@@ -194,6 +194,12 @@ try {
                     $status = (string)($order['tracking_status'] ?: $order['status']);
                     $currency = (string)($order['currency'] ?: 'INR');
                     $items = $itemsByOrder[$orderId] ?? [];
+                    $packagingChargesTotal = array_sum(array_map(
+                        static function (array $item): float {
+                            return (float)$item['packaging_charge'] * (int)$item['quantity'];
+                        },
+                        $items
+                    ));
                     ?>
                     <article class="order-card">
                         <header class="order-header">
@@ -216,6 +222,9 @@ try {
                                                 · <?= customerHistoryEscape((string)$item['product_type']) ?>
                                             <?php endif; ?>
                                             · <?= (int)$item['quantity'] ?> × <?= customerHistoryEscape($currency) ?> <?= number_format((float)$item['unit_price'], 2) ?>
+                                            <?php if ((float)$item['packaging_charge'] > 0): ?>
+                                                · Packaging <?= customerHistoryEscape($currency) ?> <?= number_format((float)$item['packaging_charge'], 2) ?>/unit
+                                            <?php endif; ?>
                                         </span>
                                     </div>
                                     <span class="item-total"><?= customerHistoryEscape($currency) ?> <?= number_format((float)$item['line_total'], 2) ?></span>
@@ -227,7 +236,10 @@ try {
                         </div>
                         <footer class="order-footer">
                             <div class="totals">
-                                <span>Items: <?= customerHistoryEscape($currency) ?> <?= number_format((float)$order['subtotal'], 2) ?></span>
+                                <span>Products: <?= customerHistoryEscape($currency) ?> <?= number_format((float)$order['subtotal'] - $packagingChargesTotal, 2) ?></span>
+                                <?php if ($packagingChargesTotal > 0): ?>
+                                    <span>Packaging: <?= customerHistoryEscape($currency) ?> <?= number_format($packagingChargesTotal, 2) ?></span>
+                                <?php endif; ?>
                                 <span>Delivery: <?= customerHistoryEscape($currency) ?> <?= number_format((float)$order['delivery_fee'], 2) ?></span>
                                 <span>Platform fee: <?= customerHistoryEscape($currency) ?> <?= number_format((float)$order['platform_fee'], 2) ?></span>
                                 <strong class="grand-total">Total: <?= customerHistoryEscape($currency) ?> <?= number_format((float)$order['total'], 2) ?></strong>

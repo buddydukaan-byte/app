@@ -11,6 +11,13 @@ ALTER TABLE products
         CHECK (purchase_price IS NULL OR purchase_price >= 0);
 
 ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge NUMERIC(10, 2) NOT NULL DEFAULT 0
+        CHECK (packaging_charge >= 0);
+
+ALTER TABLE products
     ADD COLUMN IF NOT EXISTS variant_attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 ALTER TABLE products

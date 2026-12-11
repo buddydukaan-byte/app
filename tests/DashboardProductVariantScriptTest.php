@@ -55,5 +55,10 @@ if (!str_contains(
 )) {
     throw new RuntimeException('The save payload does not handle a new product type without an ID.');
 }
+if (!str_contains($script, 'Add a per-unit packaging charge')
+    || !str_contains($script, 'packaging_charge_enabled: packagingChargeEnabled')
+    || !str_contains($script, 'packaging_charge: packagingCharge')) {
+    throw new RuntimeException('Packaging charge options are missing from product variant editing and save.');
+}
 
 echo "Dashboard product variant script test passed.\n";

@@ -15,7 +15,8 @@ function fetchShopProduct(PDO $pdo, int $productId, int $shopId, int $userId): ?
         'SELECT p.id, p.catalog_product_id, p.category_id, p.product_type_id,
                 p.name, p.category, p.product_type, p.variant_attributes,
                 pt.name AS base_product_type,
-                p.price, p.purchase_price, p.compare_at_price,
+                p.price, p.packaging_charge_enabled, p.packaging_charge,
+                p.purchase_price, p.compare_at_price,
                 p.stock_quantity, p.unit, p.description, p.images, p.is_featured, p.is_active
          FROM products p
          LEFT JOIN product_types pt ON pt.id = p.product_type_id
@@ -94,11 +95,27 @@ function normalizeSubmittedVariants(
             : filter_var($purchasePriceInput, FILTER_VALIDATE_FLOAT);
         $mrpInput = trim((string)($variant['compare_at_price'] ?? ''));
         $mrp = $mrpInput === '' ? null : filter_var($mrpInput, FILTER_VALIDATE_FLOAT);
+        $packagingEnabled = filter_var(
+            $variant['packaging_charge_enabled'] ?? false,
+            FILTER_VALIDATE_BOOLEAN,
+            FILTER_NULL_ON_FAILURE
+        );
+        $packagingChargeInput = trim((string)($variant['packaging_charge'] ?? ''));
+        $packagingCharge = $packagingEnabled
+            ? filter_var($packagingChargeInput, FILTER_VALIDATE_FLOAT)
+            : 0.0;
         $stock = filter_var($variant['stock_quantity'] ?? null, FILTER_VALIDATE_INT);
         $unit = trim((string)($variant['unit'] ?? 'pcs'));
         if ($price === false || $price < 0
             || ($purchasePriceInput !== '' && ($purchasePrice === false || $purchasePrice < 0))
             || ($mrpInput !== '' && ($mrp === false || $mrp < 0))
+            || $packagingEnabled === null
+            || ($packagingEnabled && (
+                $packagingCharge === false
+                || !is_finite((float)$packagingCharge)
+                || $packagingCharge < 0.01
+                || $packagingCharge > 99999999.99
+            ))
             || $stock === false || $stock < 0
             || $unit === '' || strlen($unit) > 30) {
             throw new InvalidArgumentException('Enter valid price, stock, and unit values for variant ' . ($index + 1) . '.');
@@ -112,6 +129,8 @@ function normalizeSubmittedVariants(
             'attributes' => $attributes,
             'product_type' => $productType,
             'price' => (float)$price,
+            'packaging_charge_enabled' => $packagingEnabled,
+            'packaging_charge' => $packagingCharge === false ? 0.0 : (float)$packagingCharge,
             'purchase_price' => $purchasePrice === false ? null : (float)$purchasePrice,
             'compare_at_price' => $mrp === false ? null : (float)$mrp,
             'stock_quantity' => (int)$stock,
@@ -175,6 +194,19 @@ try {
         respond(503, [
             'success' => false,
             'message' => 'The products.product_type column is missing. Run database/add_product_type_to_products.sql, then retry.',
+        ]);
+    }
+    $packagingColumnsStmt = $pdo->query(
+        'SELECT COUNT(*)
+         FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = \'products\'
+           AND column_name IN (\'packaging_charge_enabled\', \'packaging_charge\')'
+    );
+    if ((int)$packagingColumnsStmt->fetchColumn() !== 2) {
+        respond(503, [
+            'success' => false,
+            'message' => 'Product packaging charge columns are missing. Run database/product_packaging_charges.sql, then retry.',
         ]);
     }
 
@@ -293,7 +325,8 @@ try {
             'SELECT p.id, p.catalog_product_id, p.category_id, p.product_type_id,
                     p.name, p.category, p.product_type, p.variant_attributes,
                     pt.name AS base_product_type,
-                    p.price, p.purchase_price, p.compare_at_price,
+                    p.price, p.packaging_charge_enabled, p.packaging_charge,
+                    p.purchase_price, p.compare_at_price,
                     p.stock_quantity, p.unit, p.description, p.images, p.is_featured, p.is_active
              FROM products p
              LEFT JOIN product_types pt ON pt.id = p.product_type_id
@@ -824,7 +857,7 @@ try {
         }
         $updateProduct = $pdo->prepare(
             'UPDATE products SET
-                catalog_product_id = ?, product_type_id = ?, product_type = ?, description = ?, price = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?,
+                catalog_product_id = ?, product_type_id = ?, product_type = ?, description = ?, price = ?, packaging_charge_enabled = ?, packaging_charge = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?,
                 unit = ?, images = CAST(? AS JSONB), variant_attributes = CAST(? AS JSONB),
                 is_featured = COALESCE(CAST(? AS BOOLEAN), is_featured), updated_at = NOW()
              WHERE id = ? AND shop_id = ? AND user_id = ? AND is_active = TRUE'
@@ -835,6 +868,8 @@ try {
             $variant['product_type'],
             $description,
             $variant['price'],
+            $variant['packaging_charge_enabled'] ? 'true' : 'false',
+            $variant['packaging_charge'],
             $variant['purchase_price'],
             $variant['compare_at_price'],
             $variant['stock_quantity'],
@@ -1000,7 +1035,7 @@ try {
             $saveProduct = $pdo->prepare(
                 'UPDATE products SET
                         category_id = ?, product_type_id = ?, name = ?, category = ?, product_type = ?, description = ?,
-                    price = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?, unit = ?,
+                    price = ?, packaging_charge_enabled = ?, packaging_charge = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?, unit = ?,
                     images = CASE WHEN CAST(? AS JSONB) = \'[]\'::jsonb THEN images ELSE CAST(? AS JSONB) END,
                     variant_attributes = CAST(? AS JSONB),
                     is_featured = CAST(? AS BOOLEAN), is_active = TRUE, updated_at = NOW()
@@ -1015,6 +1050,8 @@ try {
                 $variant['product_type'],
                 $description,
                 $variant['price'],
+                $variant['packaging_charge_enabled'] ? 'true' : 'false',
+                $variant['packaging_charge'],
                 $variant['purchase_price'],
                 $variant['compare_at_price'],
                 $variant['stock_quantity'],
@@ -1031,9 +1068,10 @@ try {
             $saveProduct = $pdo->prepare(
                 'INSERT INTO products (
                     shop_id, user_id, catalog_product_id, category_id, product_type_id, name, category, product_type,
-                    description, price, purchase_price, compare_at_price, stock_quantity, unit,
+                    description, price, packaging_charge_enabled, packaging_charge,
+                    purchase_price, compare_at_price, stock_quantity, unit,
                     images, variant_attributes, is_featured
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB),
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB),
                            CAST(? AS JSONB), CAST(? AS BOOLEAN))
                  RETURNING id'
             );
@@ -1048,6 +1086,8 @@ try {
                 $variant['product_type'],
                 $description,
                 $variant['price'],
+                $variant['packaging_charge_enabled'] ? 'true' : 'false',
+                $variant['packaging_charge'],
                 $variant['purchase_price'],
                 $variant['compare_at_price'],
                 $variant['stock_quantity'],

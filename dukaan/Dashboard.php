@@ -479,6 +479,8 @@ $googleMapsApiKeyJson = json_encode(
         .form-group label { font-size: 13px; font-weight: 500; color: var(--text); }
         .form-group label.featured-product-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
         .form-group label.featured-product-toggle input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }
+        .form-group label.packaging-charge-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+        .form-group label.packaging-charge-toggle input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--primary); }
         .form-group label .required { color: var(--error); }
         .category-variant-fields { grid-column: 1 / -1; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
         .category-variant-fields h4 { margin: 0 0 12px; font-size: 14px; }
@@ -2135,6 +2137,8 @@ $googleMapsApiKeyJson = json_encode(
                                             attributes,
                                             product_type: product.product_type ?? '',
                                             price: product.price,
+                                            packaging_charge_enabled: product.packaging_charge_enabled,
+                                            packaging_charge: product.packaging_charge ?? '',
                                             purchase_price: product.purchase_price ?? '',
                                             compare_at_price: product.compare_at_price ?? '',
                                             stock_quantity: product.stock_quantity,
@@ -2366,6 +2370,40 @@ $googleMapsApiKeyJson = json_encode(
                                             ));
                                         });
                                         grid.appendChild(createVariantField('price', 'Price (₹)', true, variant?.price ?? '', 'number', '0', '0.01'));
+                                        const packagingGroup = document.createElement('div');
+                                        packagingGroup.className = 'form-group form-group-full';
+                                        const packagingLabel = document.createElement('label');
+                                        packagingLabel.className = 'packaging-charge-toggle';
+                                        const packagingCheckbox = document.createElement('input');
+                                        packagingCheckbox.type = 'checkbox';
+                                        packagingCheckbox.dataset.variantField = 'packaging_charge_enabled';
+                                        packagingCheckbox.checked = [true, 1, '1', 't', 'true'].includes(
+                                            variant?.packaging_charge_enabled
+                                        );
+                                        const packagingText = document.createElement('span');
+                                        packagingText.textContent = 'Add a per-unit packaging charge';
+                                        packagingLabel.append(packagingCheckbox, packagingText);
+                                        packagingGroup.appendChild(packagingLabel);
+                                        grid.appendChild(packagingGroup);
+                                        const packagingAmountGroup = createVariantField(
+                                            'packaging_charge',
+                                            'Packaging charge per unit (₹)',
+                                            false,
+                                            variant?.packaging_charge ?? '',
+                                            'number',
+                                            '0.01',
+                                            '0.01'
+                                        );
+                                        const packagingAmount = packagingAmountGroup.querySelector('input');
+                                        packagingAmount.max = '99999999.99';
+                                        const updatePackagingAmount = () => {
+                                            packagingAmount.disabled = !packagingCheckbox.checked;
+                                            packagingAmount.required = packagingCheckbox.checked;
+                                            if (!packagingCheckbox.checked) packagingAmount.value = '';
+                                        };
+                                        packagingCheckbox.addEventListener('change', updatePackagingAmount);
+                                        updatePackagingAmount();
+                                        grid.appendChild(packagingAmountGroup);
                                         grid.appendChild(createVariantField('purchase_price', 'Purchase price (₹)', false, variant?.purchase_price ?? '', 'number', '0', '0.01'));
                                         grid.appendChild(createVariantField('compare_at_price', 'MRP (₹)', false, variant?.compare_at_price ?? '', 'number', '0', '0.01'));
                                         grid.appendChild(createVariantField('stock_quantity', 'Stock quantity', true, variant?.stock_quantity ?? '', 'number', '0', '1'));
@@ -2463,10 +2501,23 @@ $googleMapsApiKeyJson = json_encode(
                                             if (!Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0) {
                                                 throw new Error('Enter valid price and stock for every variant.');
                                             }
+                                            const packagingChargeEnabled =
+                                                row.querySelector('[data-variant-field="packaging_charge_enabled"]').checked;
+                                            const packagingChargeValue =
+                                                row.querySelector('[data-variant-field="packaging_charge"]').value;
+                                            const packagingCharge = packagingChargeEnabled
+                                                ? Number(packagingChargeValue)
+                                                : 0;
+                                            if (packagingChargeEnabled
+                                                && (!Number.isFinite(packagingCharge) || packagingCharge <= 0)) {
+                                                throw new Error('Enter a packaging charge greater than zero for every enabled variant.');
+                                            }
                                             variants.push({
                                                 attributes,
                                                 product_type: buildCategoryProductType(categoryName, attributes),
                                                 price,
+                                                packaging_charge_enabled: packagingChargeEnabled,
+                                                packaging_charge: packagingCharge,
                                                 purchase_price: row.querySelector('[data-variant-field="purchase_price"]').value
                                                     ? Number(row.querySelector('[data-variant-field="purchase_price"]').value)
                                                     : null,

@@ -15,6 +15,7 @@ function customerOrderConfirmationEscape(string $value): string
 
 $order = null;
 $items = [];
+$packagingChargesTotal = 0.0;
 $shopFees = [];
 $pageError = '';
 $orderReference = isset($_GET['reference']) && is_string($_GET['reference'])
@@ -41,7 +42,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         if ($order) {
             $itemStatement = $pdo->prepare(
                 'SELECT product_name, shop_name, product_type, unit,
-                        quantity, unit_price, line_total
+                        quantity, unit_price, packaging_charge, line_total
                  FROM customer_order_items
                  WHERE order_id = (
                      SELECT id FROM customer_orders WHERE order_reference = ?
@@ -50,6 +51,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             );
             $itemStatement->execute([$orderReference]);
             $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($items as $item) {
+                $packagingChargesTotal += (float)$item['packaging_charge'] * (int)$item['quantity'];
+            }
 
             $feeStatement = $pdo->prepare(
                 'SELECT shop_name, store_delivery_fee, delivery_mode
@@ -140,7 +144,11 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                 <div class="item">
                     <div>
                         <strong><?= customerOrderConfirmationEscape($item['product_name']) ?></strong>
-                        <span><?= customerOrderConfirmationEscape($item['shop_name']) ?> · <?= (int)$item['quantity'] ?> × ₹<?= number_format((float)$item['unit_price'], 2) ?></span>
+                        <span><?= customerOrderConfirmationEscape($item['shop_name']) ?> · <?= (int)$item['quantity'] ?> × ₹<?= number_format((float)$item['unit_price'], 2) ?>
+                            <?php if ((float)$item['packaging_charge'] > 0): ?>
+                                · Packaging ₹<?= number_format((float)$item['packaging_charge'], 2) ?> per unit
+                            <?php endif; ?>
+                        </span>
                     </div>
                     <strong>₹<?= number_format((float)$item['line_total'], 2) ?></strong>
                 </div>
@@ -148,7 +156,10 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         </div>
 
         <div class="totals">
-            <div class="total"><span>Products</span><span>₹<?= number_format((float)$order['subtotal'], 2) ?></span></div>
+            <div class="total"><span>Products</span><span>₹<?= number_format((float)$order['subtotal'] - $packagingChargesTotal, 2) ?></span></div>
+            <?php if ($packagingChargesTotal > 0): ?>
+                <div class="total"><span>Packaging charges</span><span>₹<?= number_format($packagingChargesTotal, 2) ?></span></div>
+            <?php endif; ?>
             <?php if ((float)$order['store_delivery_fees'] > 0): ?>
                 <div class="total"><span>Store delivery fees</span><span>₹<?= number_format((float)$order['store_delivery_fees'], 2) ?></span></div>
                 <?php foreach ($shopFees as $shopFee): ?>

@@ -163,6 +163,8 @@ try {
             'unit' => (string)$offer['unit'],
             'quantity' => (int)$offer['quantity'],
             'unit_price' => (float)$offer['price'],
+            'packaging_charge' => (float)$offer['packaging_charge'],
+            'packaging_line_total' => (float)$offer['packaging_line_total'],
             'line_total' => (float)$offer['line_total'],
             'customer_selected' => $offer['customer_selected'],
         ];
@@ -213,6 +215,12 @@ try {
     $storeSurcharge = (float)$simulation['customer_selected_store_surcharge'];
     $storeDeliveryFees = (float)$simulation['self_delivery_fees'];
     $subtotal = (float)$simulation['product_cost'];
+    $packagingCharges = array_sum(array_map(
+        static function (array $offer): float {
+            return (float)$offer['packaging_line_total'];
+        },
+        $simulation['offers']
+    ));
     $total = round(
         $subtotal + $storeDeliveryFees + $deliveryFee + $handlingFee + $platformFee + $storeSurcharge,
         2
@@ -237,6 +245,7 @@ try {
         'created_at' => time(),
         'expires_at' => time() + 600,
         'subtotal' => round($subtotal, 2),
+        'packaging_charges' => round($packagingCharges, 2),
         'store_delivery_fees' => round($storeDeliveryFees, 2),
         'self_delivery_fees' => round($storeDeliveryFees, 2),
         'delivery_fee' => round($deliveryFee, 2),
@@ -269,6 +278,7 @@ try {
         'quote_id' => $quoteId,
         'expires_at' => $quote['expires_at'],
         'subtotal' => $quote['subtotal'],
+        'packaging_charges' => $quote['packaging_charges'],
         'store_delivery_fees' => $quote['store_delivery_fees'],
         'delivery_fee' => $quote['delivery_fee'],
         'handling_fee' => $quote['handling_fee'],

@@ -149,14 +149,15 @@ final class CustomerOrderService
             }
 
             $baseProductStatement = $this->db->prepare(
-                'SELECT catalog_product_id, product_type, unit
+                'SELECT catalog_product_id, product_type, unit, variant_attributes::text AS variant_attributes
                  FROM products
                  WHERE id = ? AND shop_id = ?
                  FOR SHARE'
             );
             $offerStatement = $this->db->prepare(
                 'SELECT p.id, p.shop_id, p.catalog_product_id, p.product_type,
-                        p.name, p.price, p.purchase_price, p.unit, p.stock_quantity, p.is_active,
+                        p.name, p.price, p.packaging_charge_enabled, p.packaging_charge,
+                        p.purchase_price, p.unit, p.stock_quantity, p.is_active,
                         s.name AS shop_name, s.is_active AS shop_is_active,
                         s.is_online, s.latitude, s.longitude, s.delivery_mode,
                         s.delivery_fee, s.free_delivery_above, s.min_order_amount,
@@ -164,6 +165,7 @@ final class CustomerOrderService
                  FROM products AS p
                  JOIN shops AS s ON s.id = p.shop_id
                  WHERE p.id = ?
+                   AND p.variant_attributes = CAST(? AS JSONB)
                  FOR UPDATE OF p, s'
             );
 
@@ -174,6 +176,7 @@ final class CustomerOrderService
             $currentShopGrossProfits = [];
             $deliveryModeByShopId = [];
             $subtotal = 0.0;
+            $packagingChargesTotal = 0.0;
             foreach ($cartItems as $cartItem) {
                 $quantity = (int)$cartItem['quantity'];
                 $cartRowIds[] = (int)$cartItem['id'];
@@ -197,7 +200,7 @@ final class CustomerOrderService
                 if ($offerId === false || $offerId < 1) {
                     throw new InvalidArgumentException('The delivery plan has an invalid store offer. Refresh the cart.');
                 }
-                $offerStatement->execute([$offerId]);
+                $offerStatement->execute([$offerId, $baseProduct['variant_attributes']]);
                 $offer = $offerStatement->fetch(PDO::FETCH_ASSOC);
                 $offerStatement->closeCursor();
                 if (!$offer
@@ -241,7 +244,11 @@ final class CustomerOrderService
                 $productId = (int)$offer['id'];
                 $deliveryModeByShopId[$shopId] = $deliveryMode;
                 $unitPrice = round((float)$offer['price'], 2);
+                $packagingCharge = self::databaseBoolean($offer['packaging_charge_enabled'])
+                    ? round((float)$offer['packaging_charge'], 2)
+                    : 0.0;
                 if (abs($unitPrice - (float)($quotedOffer['price'] ?? -1)) > 0.009
+                    || abs($packagingCharge - (float)($quotedOffer['packaging_charge'] ?? -1)) > 0.009
                     || abs((float)$offer['latitude'] - (float)($quotedOffer['latitude'] ?? 999)) > 0.000001
                     || abs((float)$offer['longitude'] - (float)($quotedOffer['longitude'] ?? 999)) > 0.000001
                     || (string)$offer['shop_name'] !== (string)($quotedOffer['shop_name'] ?? '')
@@ -251,11 +258,15 @@ final class CustomerOrderService
                         && (int)$cartItem['customer_selected_shop_id'] !== $shopId)) {
                     throw new InvalidArgumentException('A store price, stock level, or preference changed. Refresh the delivery plan.');
                 }
-                $lineTotal = round($unitPrice * $quantity, 2);
+                $lineTotal = round(($unitPrice + $packagingCharge) * $quantity, 2);
                 if (abs($lineTotal - (float)($quotedOffer['line_total'] ?? -1)) > 0.009) {
                     throw new InvalidArgumentException('A product total changed. Refresh the delivery plan.');
                 }
                 $subtotal = round($subtotal + $lineTotal, 2);
+                $packagingChargesTotal = round(
+                    $packagingChargesTotal + $packagingCharge * $quantity,
+                    2
+                );
                 if ($deliveryMode === 'buddydukaan' && $offer['purchase_price'] !== null) {
                     $currentShopGrossProfits[$shopId] = ($currentShopGrossProfits[$shopId] ?? 0.0)
                         + max(0.0, ($unitPrice - (float)$offer['purchase_price']) * $quantity);
@@ -271,6 +282,7 @@ final class CustomerOrderService
                     'unit' => (string)$offer['unit'],
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
+                    'packaging_charge' => $packagingCharge,
                     'line_total' => $lineTotal,
                     'delivery_mode' => $deliveryMode,
                     'delivery_fee' => (float)$offer['delivery_fee'],
@@ -300,6 +312,9 @@ final class CustomerOrderService
 
             if (abs($subtotal - (float)($deliveryQuote['subtotal'] ?? -1)) > 0.009) {
                 throw new InvalidArgumentException('The basket total changed. Refresh the delivery plan.');
+            }
+            if (abs($packagingChargesTotal - (float)($deliveryQuote['packaging_charges'] ?? -1)) > 0.009) {
+                throw new InvalidArgumentException('The packaging charges changed. Refresh the delivery plan.');
             }
             $quotedGrossProfits = $deliveryQuote['shop_gross_profits'] ?? null;
             if (!is_array($quotedGrossProfits)) {
@@ -488,8 +503,8 @@ final class CustomerOrderService
             $insertLine = $this->db->prepare(
                 'INSERT INTO customer_order_items
                     (order_id, product_id, shop_id, product_name, shop_name,
-                     product_type, unit, quantity, unit_price, line_total, delivery_mode)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     product_type, unit, quantity, unit_price, packaging_charge, line_total, delivery_mode)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $decreaseStock = $this->db->prepare(
                 'UPDATE products
@@ -518,6 +533,7 @@ final class CustomerOrderService
                     $line['unit'],
                     $line['quantity'],
                     $line['unit_price'],
+                    $line['packaging_charge'],
                     $line['line_total'],
                     $line['delivery_mode'],
                 ]);

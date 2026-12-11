@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS products (
     category VARCHAR(100) NOT NULL,
     description TEXT,
     price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    packaging_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    packaging_charge NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (packaging_charge >= 0),
     purchase_price NUMERIC(10, 2) CHECK (purchase_price IS NULL OR purchase_price >= 0),
     compare_at_price NUMERIC(10, 2) CHECK (compare_at_price IS NULL OR compare_at_price >= 0),
     stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
@@ -151,6 +153,11 @@ ALTER TABLE products
 ALTER TABLE products
     ADD COLUMN IF NOT EXISTS purchase_price NUMERIC(10, 2)
         CHECK (purchase_price IS NULL OR purchase_price >= 0);
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products
+    ADD COLUMN IF NOT EXISTS packaging_charge NUMERIC(10, 2) NOT NULL DEFAULT 0
+        CHECK (packaging_charge >= 0);
 ALTER TABLE products DROP CONSTRAINT IF EXISTS products_shop_catalog_unique;
 
 CREATE INDEX IF NOT EXISTS idx_products_shop_active

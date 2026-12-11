@@ -256,7 +256,7 @@ final class OrderOptimization
                 throw new InvalidArgumentException('Each simulated item needs a valid product variant and quantity.');
             }
             $baseStatement = $pdo->prepare(
-                'SELECT catalog_product_id, product_type, unit
+                'SELECT catalog_product_id, product_type, unit, variant_attributes::text AS variant_attributes
                  FROM products
                  WHERE id = ? AND is_active = TRUE'
             );
@@ -268,7 +268,8 @@ final class OrderOptimization
 
             $statement = $pdo->prepare(
                 'SELECT p.id AS product_id, p.name AS product_name, p.product_type, p.unit,
-                        p.price, p.purchase_price, p.stock_quantity,
+                        p.price, p.packaging_charge_enabled, p.packaging_charge,
+                        p.purchase_price, p.stock_quantity,
                         s.id AS shop_id, s.name AS shop_name,
                         s.latitude, s.longitude, s.delivery_fee, s.free_delivery_above,
                         s.min_order_amount, s.delivery_radius_km, s.delivery_mode
@@ -277,6 +278,7 @@ final class OrderOptimization
                  WHERE p.catalog_product_id = ?
                    AND LOWER(BTRIM(COALESCE(p.product_type, \'\'))) = LOWER(BTRIM(COALESCE(?, \'\')))
                    AND LOWER(BTRIM(p.unit)) = LOWER(BTRIM(?))
+                   AND p.variant_attributes = CAST(? AS JSONB)
                    AND p.is_active = TRUE AND p.stock_quantity >= ?
                    AND s.is_active = TRUE AND s.is_online = TRUE
                    AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL
@@ -286,6 +288,7 @@ final class OrderOptimization
                 $baseProduct['catalog_product_id'],
                 $baseProduct['product_type'],
                 $baseProduct['unit'],
+                $baseProduct['variant_attributes'],
                 $quantity,
             ]);
             $offers = $statement->fetchAll(PDO::FETCH_ASSOC);
@@ -358,10 +361,22 @@ final class OrderOptimization
                 $offer['requested_item_index'] = $requestedItemIndex;
                 $offer['quantity'] = $quantity;
                 $offer['price'] = (float)$offer['price'];
+                $offer['packaging_charge_enabled'] = in_array(
+                    $offer['packaging_charge_enabled'],
+                    [true, 1, '1', 't', 'true'],
+                    true
+                );
+                $offer['packaging_charge'] = $offer['packaging_charge_enabled']
+                    ? (float)$offer['packaging_charge']
+                    : 0.0;
                 $offer['purchase_price'] = $offer['purchase_price'] === null
                     ? null
                     : (float)$offer['purchase_price'];
-                $offer['line_total'] = round($offer['price'] * $quantity, 2);
+                $offer['packaging_line_total'] = round($offer['packaging_charge'] * $quantity, 2);
+                $offer['line_total'] = round(
+                    ($offer['price'] + $offer['packaging_charge']) * $quantity,
+                    2
+                );
                 $offer['latitude'] = (float)$offer['latitude'];
                 $offer['longitude'] = (float)$offer['longitude'];
                 $offer['delivery_fee'] = (float)$offer['delivery_fee'];
