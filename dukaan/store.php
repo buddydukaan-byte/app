@@ -1,9 +1,13 @@
 <?php
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/StoreUrl.php';
+require_once __DIR__ . '/../src/ShopThemeSettings.php';
+require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
 
 $auth = new Auth();
 $pdo = $auth->getDbConnection();
+ShopThemeSettings::ensureSchema($pdo);
+ShopBusinessDocuments::ensureSchema($pdo);
 
 // Get slug from URL
 $slug = $_GET['slug'] ?? '';
@@ -45,9 +49,16 @@ $stmt->execute([$shop['user_id']]);
 $owner = $stmt->fetch();
 
 $cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
+$storeTheme = ShopThemeSettings::isValid((string)($shop['store_theme'] ?? ''))
+    ? (string)$shop['store_theme']
+    : null;
+$publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
+    (string)($shop['category'] ?? ''),
+    $shop['business_documents'] ?? []
+);
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<?php if ($storeTheme !== null): ?> data-theme="<?= htmlspecialchars($storeTheme, ENT_QUOTES, 'UTF-8') ?>"<?php endif; ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -262,6 +273,63 @@ $cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
             display: flex;
             gap: 12px;
         }
+
+        .business-documents-section {
+            padding: 20px;
+            margin-bottom: 24px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--card);
+        }
+
+        .business-documents-section h2 {
+            margin-bottom: 16px;
+            font-size: 1.125rem;
+        }
+
+        .business-documents-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 14px;
+        }
+
+        .business-document-card {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text);
+            text-decoration: none;
+            transition: border-color var(--transition), box-shadow var(--transition);
+        }
+
+        .business-document-card:hover {
+            border-color: var(--primary);
+            box-shadow: var(--shadow);
+        }
+
+        .business-document-card img {
+            width: 100%;
+            height: 160px;
+            object-fit: contain;
+            border-radius: 6px;
+            background: var(--bg);
+        }
+
+        .business-document-preview-unavailable {
+            display: grid;
+            height: 160px;
+            place-items: center;
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+
+        .business-document-card strong { font-size: 0.875rem; }
+        .business-document-card span { color: var(--primary); font-size: 0.8125rem; }
 
         /* Categories */
         .categories-bar {
@@ -658,6 +726,26 @@ $cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
             </div>
         </div>
 
+        <?php if (!empty($publicBusinessDocuments)): ?>
+            <section class="business-documents-section" aria-labelledby="business-documents-title">
+                <h2 id="business-documents-title">Business Documents</h2>
+                <div class="business-documents-grid">
+                    <?php foreach ($publicBusinessDocuments as $document): ?>
+                        <a class="business-document-card" href="<?= htmlspecialchars($document['drive_url'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer">
+                            <img
+                                src="<?= htmlspecialchars($document['preview_url'], ENT_QUOTES, 'UTF-8') ?>"
+                                alt="<?= htmlspecialchars($document['label'], ENT_QUOTES, 'UTF-8') ?>"
+                                loading="lazy"
+                                onerror="this.hidden=true; this.nextElementSibling.hidden=false;">
+                            <span class="business-document-preview-unavailable" hidden>Preview unavailable</span>
+                            <strong><?= htmlspecialchars($document['label'], ENT_QUOTES, 'UTF-8') ?></strong>
+                            <span>View document</span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
+
         <!-- Categories -->
         <div class="categories-bar" role="tablist" aria-label="Product categories">
             <button class="category-btn active" role="tab" aria-selected="true" data-category="all">All</button>
@@ -750,7 +838,12 @@ $cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
     <script>
         // Theme System
         (function() {
-            const themes = ['ocean', 'sunset', 'forest', 'violet', 'rose', 'amber', 'cyan', 'indigo'];
+            const themes = <?= json_encode(array_keys(ShopThemeSettings::THEMES), JSON_THROW_ON_ERROR) ?>;
+            const storeTheme = <?= json_encode($storeTheme, JSON_THROW_ON_ERROR) ?>;
+            if (storeTheme) {
+                document.documentElement.setAttribute('data-theme', storeTheme);
+                return;
+            }
             const savedTheme = sessionStorage.getItem('buddydukaan-theme');
             let theme;
             if (savedTheme) {

@@ -8,9 +8,13 @@ if (empty($_SESSION['user_id'])) {
 }
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopDeliverySettings.php';
+require_once __DIR__ . '/../src/ShopThemeSettings.php';
+require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
 require_once __DIR__ . '/../src/ProductCategoryConfig.php';
 $auth = new Auth();
 ShopDeliverySettings::ensureSchema($auth->getDbConnection());
+ShopThemeSettings::ensureSchema($auth->getDbConnection());
+ShopBusinessDocuments::ensureSchema($auth->getDbConnection());
 
 // Handle store switching
 if (isset($_GET['switch_store']) && is_numeric($_GET['switch_store'])) {
@@ -91,6 +95,10 @@ $shopState = $shopData['state'] ?? $_SESSION['shop_state'] ?? '';
 $shopPincode = $shopData['pincode'] ?? $_SESSION['shop_pincode'] ?? '';
 $shopGst = $shopData['gst_number'] ?? $_SESSION['shop_gst'] ?? '';
 $shopLogoUrl = $shopData['logo_url'] ?? '';
+$shopTheme = ShopThemeSettings::isValid((string)($shopData['store_theme'] ?? ''))
+    ? (string)$shopData['store_theme']
+    : 'ocean';
+$shopBusinessDocuments = ShopBusinessDocuments::decode($shopData['business_documents'] ?? []);
 $shopCategory = $shopData['category'] ?? $_SESSION['shop_category'] ?? '';
 $shopEstablishedYear = $shopData['established_year'] ?? $_SESSION['shop_established_year'] ?? '';
 $shopSlug = $shopData['slug'] ?? $_SESSION['shop_slug'] ?? '';
@@ -508,7 +516,44 @@ $googleMapsApiKeyJson = json_encode(
             outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light);
         }
         .form-group input:read-only { background: var(--bg); color: var(--text-muted); }
+        .store-theme-label { font-size: 13px; font-weight: 500; color: var(--text); }
         .form-group input::placeholder { color: var(--text-muted); opacity: 0.7; }
+        .store-theme-options { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+        .store-theme-option {
+            position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+            min-width: 0; padding: 5px 3px; border: 1px solid var(--border); border-radius: 10px;
+            background: var(--card); color: var(--text-secondary); font-size: 11px;
+            text-align: center; cursor: pointer;
+            transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+        }
+        .store-theme-option:hover { border-color: var(--theme-color); }
+        .store-theme-option:has(input:checked) {
+            border-color: var(--theme-color); background: var(--card);
+            box-shadow: 0 0 0 1px var(--theme-color);
+        }
+        .store-theme-option:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .store-theme-option input {
+            position: absolute; width: 1px; height: 1px; margin: -1px;
+            padding: 0; border: 0; opacity: 0; overflow: hidden;
+            clip: rect(0, 0, 0, 0); white-space: nowrap;
+        }
+        .store-theme-swatch {
+            position: relative; display: block; width: 100%; height: 30px;
+            border-radius: 6px; background: var(--theme-color);
+            background: linear-gradient(135deg, var(--theme-color), color-mix(in srgb, var(--theme-color), #111827 25%));
+        }
+        @media (max-width: 640px) {
+            .store-theme-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        }
+        @media (min-width: 1024px) {
+            .store-identity-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .store-theme-field { grid-column: span 2; }
+        }
+        .store-theme-option input:checked + .store-theme-swatch::after {
+            content: "✓"; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); color: #fff; font-size: 16px;
+            font-weight: 700; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+        }
         .form-hint { font-size: 12px; color: var(--text-muted); margin: 4px 0 0; }
         .shop-logo-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
         .shop-logo-preview {
@@ -521,6 +566,14 @@ $googleMapsApiKeyJson = json_encode(
         .shop-logo-upload-control input[type="file"] { padding: 8px; }
         .store-address-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
         .store-location-status { min-height: 18px; }
+        .business-documents-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+        .business-document-field { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+        .business-document-field label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+        .business-document-required { color: var(--error); }
+        .business-document-field input { width: 100%; }
+        .business-document-preview { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; }
+        .business-document-preview img { width: 88px; height: 88px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); }
+        .business-document-preview-hint { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
         .store-location-dialog {
             width: min(680px, calc(100vw - 32px));
             max-width: none;
@@ -859,7 +912,7 @@ $googleMapsApiKeyJson = json_encode(
                                             <!-- Store Identity -->
                                 <div class="card">
                                                 <h3 class="card-title">Store Identity</h3>
-                                                <div class="form-grid">
+                                                <div class="form-grid store-identity-grid">
                                                     <div class="form-group">
                                                         <label for="shop_name">Shop Name <span class="required">*</span></label>
                                                                             <input type="text" id="shop_name" name="shop_name" value="<?php echo htmlspecialchars($shopName); ?>" required placeholder="e.g. Sharma Kirana Store">
@@ -875,6 +928,19 @@ $googleMapsApiKeyJson = json_encode(
                                                     <div class="form-group">
                                                         <label for="phone">Phone <span class="required">*</span></label>
                                                         <input type="tel" id="phone" name="phone" pattern="[6-9]\d{9}" value="<?php echo htmlspecialchars($shopData['phone'] ?? ''); ?>" placeholder="9876543210" required>
+                                                    </div>
+                                                    <div class="form-group form-group-full store-theme-field">
+                                                        <span class="store-theme-label" id="store-theme-label">Store Page Color Theme</span>
+                                                        <div class="store-theme-options" role="radiogroup" aria-labelledby="store-theme-label">
+                                                            <?php foreach (ShopThemeSettings::THEMES as $themeValue => $themeLabel): ?>
+                                                                <label class="store-theme-option" for="store_theme_<?php echo htmlspecialchars($themeValue, ENT_QUOTES, 'UTF-8'); ?>" style="--theme-color: <?php echo htmlspecialchars(ShopThemeSettings::COLORS[$themeValue], ENT_QUOTES, 'UTF-8'); ?>;">
+                                                                    <input type="radio" id="store_theme_<?php echo htmlspecialchars($themeValue, ENT_QUOTES, 'UTF-8'); ?>" name="store_theme" value="<?php echo htmlspecialchars($themeValue, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $shopTheme === $themeValue ? 'checked' : ''; ?>>
+                                                                    <span class="store-theme-swatch" aria-hidden="true"></span>
+                                                                    <span><?php echo htmlspecialchars($themeLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+                                                                </label>
+                                                            <?php endforeach; ?>
+                                                        </div>
+                                                        <p class="form-hint">Choose the accent color customers see on your public store page.</p>
                                                     </div>
                                                     <div class="form-group form-group-full">
                                                         <label for="shop-logo-upload">Shop Logo</label>
@@ -943,6 +1009,11 @@ $googleMapsApiKeyJson = json_encode(
                                                             <option value="other" <?php echo ($shopCategory === 'other') ? 'selected' : ''; ?>>Other</option>
                                                         </select>
                                                     </div>
+                                                    <div class="form-group form-group-full">
+                                                        <label>Business Documents</label>
+                                                        <p class="form-hint">Upload a clear document image to Google Drive, set access to “Anyone with the link”, then paste its link below. Required documents depend on your store category.</p>
+                                                        <div id="business-documents-fields" class="business-documents-fields"></div>
+                                                    </div>
                                                     <div class="form-group">
                                                         <label for="established_year">Established Year</label>
                                                         <input type="number" id="established_year" name="established_year" value="<?php echo htmlspecialchars($shopEstablishedYear); ?>" min="1900" max="<?php echo date('Y'); ?>" placeholder="2020" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
@@ -960,9 +1031,6 @@ $googleMapsApiKeyJson = json_encode(
                                                                                         </div>
                                 </div>
 
-                                            <div style="margin-top: 32px; text-align: center;">
-                                                                                            <button type="button" id="btn-save-profile" class="btn-primary" style="padding: 14px 32px; font-size: 15px;">Save Store Profile</button>
-                                </div>
                                         </form>
                         <dialog id="storeLocationDialog" class="store-location-dialog" aria-labelledby="storeLocationTitle">
                            <div class="store-location-dialog-inner">
@@ -1631,6 +1699,7 @@ $googleMapsApiKeyJson = json_encode(
                                                 }
                                                 storeLocationStatus.textContent = `Map pin selected: ${location.label}`;
                                                 storeLocationDialog.close();
+                                                scheduleProfileAutoSave();
                                             });
 
                                         }
@@ -3376,19 +3445,197 @@ $googleMapsApiKeyJson = json_encode(
                                                                                 });
                                                                             }
 
+                                                                            const commonBusinessDocuments = <?php echo json_encode(
+                                                                                ShopBusinessDocuments::COMMON_DOCUMENTS,
+                                                                                JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
+                                                                            ); ?>;
+                                                                            const categoryBusinessDocuments = <?php echo json_encode(
+                                                                                ShopBusinessDocuments::CATEGORY_DOCUMENTS,
+                                                                                JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
+                                                                            ); ?>;
+                                                                            const savedBusinessDocuments = <?php echo json_encode(
+                                                                                $shopBusinessDocuments,
+                                                                                JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
+                                                                            ); ?>;
+                                                                            const businessDocumentValues = {};
+                                                                            Object.entries(savedBusinessDocuments).forEach(([key, document]) => {
+                                                                                if (document && typeof document.drive_url === 'string') {
+                                                                                    businessDocumentValues[key] = document.drive_url;
+                                                                                }
+                                                                            });
+
+                                                                            function renderBusinessDocumentFields() {
+                                                                                const categoryInput = document.getElementById('shop_category');
+                                                                                const container = document.getElementById('business-documents-fields');
+                                                                                if (!categoryInput || !container) return;
+
+                                                                                const definitions = {
+                                                                                    ...(categoryBusinessDocuments[categoryInput.value] || {}),
+                                                                                    ...commonBusinessDocuments
+                                                                                };
+                                                                                container.replaceChildren();
+
+                                                                                Object.entries(definitions).forEach(([key, definition]) => {
+                                                                                    const field = document.createElement('div');
+                                                                                    field.className = 'business-document-field';
+                                                                                    const label = document.createElement('label');
+                                                                                    label.htmlFor = `business_document_${key}`;
+                                                                                    label.textContent = definition.label;
+                                                                                    if (definition.required) {
+                                                                                        const required = document.createElement('span');
+                                                                                        required.className = 'business-document-required';
+                                                                                        required.textContent = ' *';
+                                                                                        label.appendChild(required);
+                                                                                    }
+
+                                                                                    const input = document.createElement('input');
+                                                                                    input.type = 'url';
+                                                                                    input.id = `business_document_${key}`;
+                                                                                    input.name = `business_documents[${key}]`;
+                                                                                    input.dataset.documentKey = key;
+                                                                                    input.className = 'business-document-drive-link';
+                                                                                    input.placeholder = 'https://drive.google.com/file/d/FILE_ID/view';
+                                                                                    input.value = businessDocumentValues[key] || '';
+
+                                                                                    const preview = document.createElement('div');
+                                                                                    preview.className = 'business-document-preview';
+                                                                                    const image = document.createElement('img');
+                                                                                    image.alt = `${definition.label} preview`;
+                                                                                    image.hidden = true;
+                                                                                    const hint = document.createElement('span');
+                                                                                    hint.className = 'business-document-preview-hint';
+                                                                                    hint.setAttribute('role', 'status');
+                                                                                    hint.textContent = 'Paste a public Drive link to preview the document image.';
+                                                                                    preview.append(image, hint);
+                                                                                    field.append(label, input, preview);
+                                                                                    container.appendChild(field);
+                                                                                    if (input.value) previewBusinessDocument(input, false);
+                                                                                });
+                                                                            }
+
+                                                                            function getBusinessDocumentDriveInfo(value) {
+                                                                                try {
+                                                                                    const url = new URL(value);
+                                                                                    if (
+                                                                                        url.protocol !== 'https:'
+                                                                                        || !['drive.google.com', 'drive.usercontent.google.com'].includes(url.hostname.toLowerCase())
+                                                                                        || url.username
+                                                                                        || url.password
+                                                                                        || (url.port && url.port !== '443')
+                                                                                    ) {
+                                                                                        return null;
+                                                                                    }
+                                                                                    const pathMatch = url.pathname.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]+)/);
+                                                                                    const fileId = pathMatch ? pathMatch[1] : (url.searchParams.get('id') || '');
+                                                                                    const resourceKey = url.searchParams.get('resourcekey') || '';
+                                                                                    if (!/^[A-Za-z0-9_-]+$/.test(fileId)
+                                                                                        || (resourceKey && !/^[A-Za-z0-9_-]+$/.test(resourceKey))) {
+                                                                                        return null;
+                                                                                    }
+                                                                                    return { fileId, resourceKey };
+                                                                                } catch (error) {
+                                                                                    return null;
+                                                                                }
+                                                                            }
+
+                                                                            function previewBusinessDocument(input, saveWhenLoaded) {
+                                                                                const field = input.closest('.business-document-field');
+                                                                                const image = field.querySelector('img');
+                                                                                const hint = field.querySelector('.business-document-preview-hint');
+                                                                                const value = input.value.trim();
+                                                                                image.onload = null;
+                                                                                image.onerror = null;
+                                                                                image.hidden = true;
+                                                                                image.removeAttribute('src');
+
+                                                                                if (!value) {
+                                                                                    hint.textContent = 'Paste a public Drive link to preview the document image.';
+                                                                                    return;
+                                                                                }
+
+                                                                                const driveFile = getBusinessDocumentDriveInfo(value);
+                                                                                if (!driveFile) {
+                                                                                    hint.textContent = 'Enter a valid Google Drive file link.';
+                                                                                    return;
+                                                                                }
+
+                                                                                hint.textContent = 'Checking the Drive link and loading preview…';
+                                                                                image.onload = () => {
+                                                                                    if (input.value.trim() !== value) return;
+                                                                                    image.hidden = false;
+                                                                                    hint.textContent = 'Drive link is accessible and its image preview loaded.';
+                                                                                    if (saveWhenLoaded) scheduleProfileAutoSave();
+                                                                                };
+                                                                                image.onerror = () => {
+                                                                                    if (input.value.trim() !== value) return;
+                                                                                    hint.textContent = 'Preview unavailable. Check that the image is shared with anyone who has the link.';
+                                                                                };
+                                                                                const parameters = new URLSearchParams({
+                                                                                    id: driveFile.fileId,
+                                                                                    sz: 'w1000'
+                                                                                });
+                                                                                if (driveFile.resourceKey) parameters.set('resourcekey', driveFile.resourceKey);
+                                                                                image.src = '/dukaan/api/drive-image-proxy.php?' + parameters.toString();
+                                                                            }
+
                                                                             // Initialize on DOM ready
                                                                             document.addEventListener('DOMContentLoaded', function() {
                                                                                 initOperatingHours();
                                                                                 initDeliverySettings();
                                                                                 productListPromise = loadProducts();
-                                                                                
-                                                                                                                                                            // Save profile via AJAX
-                                                                                                                                                            const saveBtn = document.getElementById('btn-save-profile');
-                                                                                                                                                            if (saveBtn) {
-                                                                                                                                                                saveBtn.addEventListener('click', function() {
-                                                                                                                                                                    saveProfile();
-                                                                                                                                                                });
-                                                                                                                                                            }
+                                                                                renderBusinessDocumentFields();
+
+                                                                                const categoryInput = document.getElementById('shop_category');
+                                                                                if (categoryInput) categoryInput.addEventListener('change', renderBusinessDocumentFields);
+
+                                                                                const profileForm = document.getElementById('profile-form');
+                                                                                if (profileForm) {
+                                                                                    const scheduleSaveForField = event => {
+                                                                                        const field = event.target;
+                                                                                        if (!(field instanceof Element)
+                                                                                            || !field.matches('input:not([type="file"]), select, textarea')
+                                                                                            || field.matches('.business-document-drive-link')) {
+                                                                                            return;
+                                                                                        }
+                                                                                        scheduleProfileAutoSave();
+                                                                                    };
+                                                                                    profileForm.addEventListener('input', scheduleSaveForField);
+                                                                                    profileForm.addEventListener('change', scheduleSaveForField);
+                                                                                    profileForm.addEventListener('input', event => {
+                                                                                        const input = event.target;
+                                                                                        if (!(input instanceof HTMLInputElement)
+                                                                                            || !input.matches('.business-document-drive-link')) {
+                                                                                            return;
+                                                                                        }
+
+                                                                                        businessDocumentValues[input.dataset.documentKey] = input.value;
+                                                                                        clearTimeout(Number(input.dataset.previewTimer || 0));
+                                                                                        if (!input.value.trim()) {
+                                                                                            previewBusinessDocument(input, false);
+                                                                                            scheduleProfileAutoSave();
+                                                                                            return;
+                                                                                        }
+                                                                                        input.dataset.previewTimer = String(setTimeout(() => {
+                                                                                            previewBusinessDocument(input, true);
+                                                                                        }, 400));
+                                                                                    });
+                                                                                    profileForm.addEventListener('change', event => {
+                                                                                        const input = event.target;
+                                                                                        if (!(input instanceof HTMLInputElement)
+                                                                                            || !input.matches('.business-document-drive-link')) {
+                                                                                            return;
+                                                                                        }
+                                                                                        clearTimeout(Number(input.dataset.previewTimer || 0));
+                                                                                        businessDocumentValues[input.dataset.documentKey] = input.value;
+                                                                                        if (!input.value.trim()) {
+                                                                                            previewBusinessDocument(input, false);
+                                                                                            scheduleProfileAutoSave();
+                                                                                            return;
+                                                                                        }
+                                                                                        previewBusinessDocument(input, true);
+                                                                                    });
+                                                                                }
+
                                                                             });
 
                                                                                                                                                         // Toast notification system
@@ -3467,18 +3714,34 @@ $googleMapsApiKeyJson = json_encode(
                                                                                                                                                                 shopLogoPreview.src = shopLogoPreviewObjectUrl;
                                                                                                                                                                 shopLogoPreview.hidden = false;
                                                                                                                                                                 shopLogoPlaceholder.hidden = true;
+                                                                                                                                                                scheduleProfileAutoSave();
                                                                                                                                                             });
                                                                                                                                                         }
 
-                                                                                                                                                        // Save profile via AJAX
+                                                                                                                                                        let profileAutoSaveTimer = null;
+                                                                                                                                                        let profileSaveInProgress = false;
+                                                                                                                                                        let profileSavePending = false;
+
+                                                                                                                                                        function scheduleProfileAutoSave() {
+                                                                                                                                                            clearTimeout(profileAutoSaveTimer);
+                                                                                                                                                            profileAutoSaveTimer = setTimeout(() => saveProfile(), 800);
+                                                                                                                                                        }
+
                                                                                                                                                         async function saveProfile() {
                                                                                                                                                             const form = document.getElementById('profile-form');
                                                                                                                                                             if (!form) return;
 
-                                                                                                                                                            const saveBtn = document.getElementById('btn-save-profile');
-                                                                                                                                                            const originalText = saveBtn.textContent;
-                                                                                                                                                            saveBtn.disabled = true;
-                                                                                                                                                            saveBtn.textContent = 'Saving...';
+                                                                                                                                                            clearTimeout(profileAutoSaveTimer);
+                                                                                                                                                            profileAutoSaveTimer = null;
+                                                                                                                                                            if (profileSaveInProgress) {
+                                                                                                                                                                profileSavePending = true;
+                                                                                                                                                                return;
+                                                                                                                                                            }
+
+                                                                                                                                                            const uploadedLogoFile = shopLogoUpload && shopLogoUpload.files
+                                                                                                                                                                ? shopLogoUpload.files[0] || null
+                                                                                                                                                                : null;
+                                                                                                                                                            profileSaveInProgress = true;
 
                                                                                                                                                             try {
                                                                                                                                                                 const formData = new FormData(form);
@@ -3514,7 +3777,8 @@ $googleMapsApiKeyJson = json_encode(
                                                                                                                                                                      throw new Error(result.message || 'Failed to save profile.');
                                                                                                                                                                  }
 
-                                                                                                                                                                 if (result.logo_url && shopLogoPreview && shopLogoPlaceholder) {
+                                                                                                                                                                  if (result.logo_url && shopLogoPreview && shopLogoPlaceholder
+                                                                                                                                                                      && (!shopLogoUpload || shopLogoUpload.files[0] === uploadedLogoFile)) {
                                                                                                                                                                      if (shopLogoPreviewObjectUrl) URL.revokeObjectURL(shopLogoPreviewObjectUrl);
                                                                                                                                                                      shopLogoPreviewObjectUrl = null;
                                                                                                                                                                      shopLogoPreview.src = result.logo_url;
@@ -3523,13 +3787,16 @@ $googleMapsApiKeyJson = json_encode(
                                                                                                                                                                      shopLogoPlaceholder.hidden = true;
                                                                                                                                                                      if (shopLogoUpload) shopLogoUpload.value = '';
                                                                                                                                                                 }
-                                                                                                                                                                 showToast(result.message || 'Store profile saved successfully!', 'success');
+                                                                                                                                                                 showToast('Store profile saved.', 'success');
                                                                                                                                                             } catch (error) {
                                                                                                                                                                 console.error('Save error:', error);
-                                                                                                                                                                showToast('Error: ' + error.message, 'error');
+                                                                                                                                                                 showToast('Could not save changes: ' + error.message, 'error');
                                                                                                                                                             } finally {
-                                                                                                                                                                saveBtn.disabled = false;
-                                                                                                                                                                saveBtn.textContent = originalText;
+                                                                                                                                                                 profileSaveInProgress = false;
+                                                                                                                                                                 if (profileSavePending) {
+                                                                                                                                                                     profileSavePending = false;
+                                                                                                                                                                      saveProfile();
+                                                                                                                                                                 }
                                                                                                                                                             }
                                                                                                                                                         }
 

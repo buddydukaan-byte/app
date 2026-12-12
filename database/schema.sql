@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS shops (
     gst_number VARCHAR(15),
     logo_url VARCHAR(500),
     banner_url VARCHAR(500),
+    store_theme VARCHAR(20) CHECK (store_theme IS NULL OR store_theme IN ('ocean', 'sunset', 'forest', 'violet', 'rose', 'amber', 'cyan', 'indigo')),
+    business_documents JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(business_documents) = 'object'),
     is_active BOOLEAN DEFAULT TRUE,
     is_online BOOLEAN DEFAULT FALSE,
     delivery_radius_km INTEGER DEFAULT 5,

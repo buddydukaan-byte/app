@@ -36,8 +36,11 @@ if (empty($_SESSION['user_id'])) {
 
 // Include database connection
 require_once __DIR__ . '/../src/Auth.php';
+require_once __DIR__ . '/../src/ShopThemeSettings.php';
+require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
 $auth = new Auth();
 $pdo = $auth->getDbConnection();
+ShopBusinessDocuments::ensureSchema($pdo);
 
 // Get form data
 $action = $_POST['action'] ?? '';
@@ -50,6 +53,7 @@ $city = $_POST['city'] ?? '';
 $state = $_POST['state'] ?? '';
 $pincode = $_POST['pincode'] ?? '';
 $gstNumber = $_POST['gst_number'] ?? '';
+$storeTheme = trim((string)($_POST['store_theme'] ?? ''));
 $shopCategory = $_POST['shop_category'] ?? '';
 $establishedYear = $_POST['established_year'] ?? '';
 $openTime = $_POST['open_time'] ?? '09:00';
@@ -95,6 +99,10 @@ $newLogoUrl = null;
 
 // Update the user's shop information in the database
 try {
+    if (!ShopThemeSettings::isValid($storeTheme)) {
+        throw new InvalidArgumentException('Choose a valid store page color theme.');
+    }
+
     $shopIdInput = trim((string)($_POST['shop_id'] ?? ''));
     if ($shopIdInput === '') {
         if (!empty($auth->getShopsByUserId((int)$_SESSION['user_id']))) {
@@ -113,6 +121,11 @@ try {
         }
         $previousLogoUrl = $shop['logo_url'] ?? null;
     }
+
+    $businessDocuments = ShopBusinessDocuments::mergeSubmitted(
+        $shop['business_documents'] ?? [],
+        $_POST['business_documents'] ?? []
+    );
 
     $logoUpload = $_FILES['shop_logo'] ?? null;
     if ($logoUpload !== null) {
@@ -200,6 +213,7 @@ try {
         'phone' => $phone,
         'email' => $email,
         'gst_number' => $gstNumber,
+        'store_theme' => $storeTheme,
         'opening_time' => $openTime,
         'closing_time' => $closeTime,
         'working_days' => $workingDays,
@@ -219,6 +233,19 @@ try {
     if (empty($shopResult['success'])) {
         throw new RuntimeException($shopResult['message'] ?? 'Failed to update store profile.');
     }
+    $documentStatement = $pdo->prepare(
+        'UPDATE shops SET business_documents = CAST(? AS JSONB), updated_at = NOW()
+         WHERE id = ? AND user_id = ?'
+    );
+    $documentStatement->execute([
+        ShopBusinessDocuments::encodeForStorage($businessDocuments),
+        (int)$shopResult['shop_id'],
+        (int)$_SESSION['user_id'],
+    ]);
+    if ($documentStatement->rowCount() !== 1) {
+        throw new RuntimeException('Could not save the business documents for this store.');
+    }
+
     $logoSaved = $newLogoUrl !== null;
     if ($newLogoUrl !== null) {
         deleteManagedShopLogo($previousLogoUrl);
