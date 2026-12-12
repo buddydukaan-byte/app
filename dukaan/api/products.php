@@ -1,6 +1,7 @@
 <?php
 session_start();
 header('Content-Type: application/json; charset=utf-8');
+require_once __DIR__ . '/../../src/GoogleDriveFileLink.php';
 
 function respond(int $status, array $body): void
 {
@@ -762,36 +763,15 @@ try {
         if ($imageUrl === '') {
             continue;
         }
-        $parts = parse_url($imageUrl);
-        $host = strtolower($parts['host'] ?? '');
-        $validHosts = ['drive.google.com', 'drive.usercontent.google.com'];
-        if (($parts['scheme'] ?? '') !== 'https' || !in_array($host, $validHosts, true)) {
-            respond(422, ['success' => false, 'message' => 'Use public Google Drive file links for product images.']);
+        try {
+            $driveFile = GoogleDriveFileLink::parse($imageUrl, 'product_image');
+        } catch (InvalidArgumentException $exception) {
+            respond(422, ['success' => false, 'message' => $exception->getMessage()]);
         }
-        $driveFileId = null;
-        $query = [];
-        if (!empty($parts['query'])) {
-            parse_str($parts['query'], $query);
-        }
-        if (preg_match('~/(?:file/)?d/([A-Za-z0-9_-]+)~', $parts['path'] ?? '', $matches)) {
-            $driveFileId = $matches[1];
-        } else {
-            if (isset($query['id']) && is_string($query['id']) && preg_match('/^[A-Za-z0-9_-]+$/', $query['id'])) {
-                $driveFileId = $query['id'];
-            }
-        }
-        if (!$driveFileId) {
-            respond(422, ['success' => false, 'message' => 'Could not find a Google Drive file ID in one of the image links.']);
-        }
-        $resourceKey = $query['resourcekey'] ?? '';
-        if (!is_string($resourceKey) || ($resourceKey !== '' && !preg_match('/^[A-Za-z0-9_-]+$/', $resourceKey))) {
-            respond(422, ['success' => false, 'message' => 'The Google Drive resource key in an image link is invalid.']);
-        }
-        $imageParameters = ['id' => $driveFileId, 'sz' => 'w1000'];
-        if ($resourceKey !== '') {
-            $imageParameters['resourcekey'] = $resourceKey;
-        }
-        $driveImages[] = 'https://drive.google.com/thumbnail?' . http_build_query($imageParameters);
+        $driveImages[] = GoogleDriveFileLink::thumbnailUrl(
+            $driveFile['file_id'],
+            $driveFile['resource_key']
+        );
     }
     $driveImages = array_values(array_unique($driveImages));
     $images = json_encode($driveImages, JSON_THROW_ON_ERROR);

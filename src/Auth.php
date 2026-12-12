@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/ShopDeliverySettings.php';
+require_once __DIR__ . '/ShopThemeSettings.php';
+require_once __DIR__ . '/ShopBusinessDocuments.php';
 
 use Dotenv\Dotenv;
 use PHPMailer\PHPMailer\PHPMailer;
@@ -117,6 +119,8 @@ class Auth
                 public function createShop(int $userId, array $shopData): array
         {
                     ShopDeliverySettings::ensureSchema($this->db);
+                    ShopThemeSettings::ensureSchema($this->db);
+                    ShopBusinessDocuments::ensureSchema($this->db);
             $slug = $shopData['slug'] ?? $this->generateSlug($shopData['name'] ?? 'shop');
         
             $workingDays = $shopData['working_days'] ?? [1,2,3,4,5,6,7];
@@ -131,11 +135,11 @@ class Auth
                                 user_id, name, slug, category, description,
                                 address, city, state, pincode,
                                 latitude, longitude, phone, email,
-                                gst_number, delivery_radius_km,
+                                gst_number, store_theme, delivery_radius_km,
                                 min_order_amount, delivery_fee,
                                 free_delivery_above, delivery_mode, opening_time,
                                 closing_time, working_days
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id'
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id'
                         );
                         $stmt->execute([
                             $userId,
@@ -152,6 +156,7 @@ class Auth
                             $shopData['phone'] ?? '',
                             $shopData['email'] ?? '',
                             $shopData['gst_number'] ?? '',
+                            $shopData['store_theme'] ?? null,
                             $shopData['delivery_radius_km'] ?? 5,
                             $shopData['min_order_amount'] ?? 0,
                             $shopData['delivery_fee'] ?? 0,
@@ -177,6 +182,7 @@ class Auth
                             'shop_id' => $shopId,
                             'slug' => $slug,
                             'logo_url' => $shopData['logo_url'] ?? null,
+                            'store_theme' => $shopData['store_theme'] ?? null,
                         ];
                     } catch (PDOException $e) {
                         error_log("Create shop failed: " . $e->getMessage());
@@ -238,14 +244,16 @@ class Auth
                 public function updateShop(int $userId, array $shopData, ?int $shopId = null): array
                 {
                     ShopDeliverySettings::ensureSchema($this->db);
+                    ShopThemeSettings::ensureSchema($this->db);
+                    ShopBusinessDocuments::ensureSchema($this->db);
                     // If shopId is provided, use it; otherwise get the first shop for the user
                     if ($shopId !== null) {
-                        $stmt = $this->db->prepare('SELECT id, slug, logo_url FROM shops WHERE id = ? AND user_id = ? AND is_active = TRUE');
+                        $stmt = $this->db->prepare('SELECT id, slug, logo_url, store_theme FROM shops WHERE id = ? AND user_id = ? AND is_active = TRUE');
                         $stmt->execute([$shopId, $userId]);
                         $existingShop = $stmt->fetch();
                     } else {
                         // Fallback to first shop for backward compatibility
-                        $stmt = $this->db->prepare('SELECT id, slug, logo_url FROM shops WHERE user_id = ? AND is_active = TRUE ORDER BY created_at ASC LIMIT 1');
+                        $stmt = $this->db->prepare('SELECT id, slug, logo_url, store_theme FROM shops WHERE user_id = ? AND is_active = TRUE ORDER BY created_at ASC LIMIT 1');
                         $stmt->execute([$userId]);
                         $existingShop = $stmt->fetch();
                     }
@@ -272,7 +280,7 @@ class Auth
                                 name = ?, slug = ?, category = ?, description = ?, 
                                 address = ?, city = ?, state = ?, pincode = ?, 
                                 latitude = ?, longitude = ?, phone = ?, email = ?, 
-                                gst_number = ?, delivery_radius_km = ?, 
+                                gst_number = ?, store_theme = ?, delivery_radius_km = ?,
                                 min_order_amount = ?, delivery_fee = ?, 
                                 free_delivery_above = ?, delivery_mode = ?, opening_time = ?,
                                 closing_time = ?, working_days = ?, 
@@ -293,6 +301,7 @@ class Auth
                             $shopData['phone'] ?? '',
                             $shopData['email'] ?? '',
                             $shopData['gst_number'] ?? '',
+                            $shopData['store_theme'] ?? $existingShop['store_theme'] ?? null,
                             $shopData['delivery_radius_km'] ?? 5,
                             $shopData['min_order_amount'] ?? 0,
                             $shopData['delivery_fee'] ?? 0,
@@ -318,6 +327,7 @@ class Auth
                             'shop_id' => $existingShop['id'],
                             'slug' => $slug,
                             'logo_url' => $shopData['logo_url'] ?? $existingShop['logo_url'],
+                            'store_theme' => $shopData['store_theme'] ?? $existingShop['store_theme'] ?? null,
                         ];
                     } catch (PDOException $e) {
                         error_log("Update shop failed: " . $e->getMessage());
