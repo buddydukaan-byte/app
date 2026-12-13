@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../src/ShopSession.php';
+ShopSession::start();
 require_once __DIR__ . '/../src/Auth.php';
 
 $auth = new Auth();
@@ -20,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     if ($result['success']) {
         // Set session
-        session_start();
+        session_regenerate_id(true);
         $_SESSION['user_id'] = $result['user']['id'];
         $_SESSION['user_email'] = $result['user']['email'];
         $_SESSION['user_name'] = $result['user']['full_name'];

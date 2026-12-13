@@ -60,3 +60,48 @@ html[data-theme="indigo"] {
     --orange: #f59e0b;
 }
 
+.customer-cart-link {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: var(--green-dark);
+    background: var(--green-soft);
+    text-decoration: none;
+    transition: background .15s ease, color .15s ease;
+}
+
+.customer-cart-link:hover {
+    background: var(--green);
+    color: #fff;
+}
+
+.customer-cart-link svg {
+    width: 22px;
+    height: 22px;
+}
+
+.customer-cart-count {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    color: #fff;
+    background: var(--orange);
+    font-size: .7rem;
+    font-weight: 700;
+}
+
+.customer-cart-count[hidden] {
+    display: none;
+}
+

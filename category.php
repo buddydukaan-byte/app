@@ -466,16 +466,16 @@ if ($categoryNameJson === false) {
                 </span>
                 BuddyDukaan
             </a>
-            <button type="button" class="location-button" id="locationButton" aria-label="Change delivery location">
+            <a class="location-button" id="locationButton" data-location-link href="/index.php?openLocation=1" aria-label="Change delivery location">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path>
                     <circle cx="12" cy="10" r="2.5"></circle>
                 </svg>
                 <span class="location-copy">
                     <span class="location-label">Deliver to</span>
-                    <span class="location-value" id="locationValue">Choose your location</span>
+                    <span class="location-value" id="locationValue" data-customer-location>Choose your location</span>
                 </span>
-            </button>
+            </a>
             <nav class="header-actions" aria-label="Account and cart">
                 <a class="account-link" href="/cust/sign_in.php" id="accountLink" aria-label="Sign in or open your account">
                     <svg class="account-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -545,6 +545,8 @@ if ($categoryNameJson === false) {
         </form>
     </dialog>
 
+    <script src="/cust/pending-cart.js"></script>
+    <script src="/cust/customer-location.js"></script>
     <script>
         const categoryName = <?php echo $categoryNameJson; ?>;
         const catalogEndpoint = '/dukaan/api/customer-catalog.php';
@@ -1188,7 +1190,9 @@ if ($categoryNameJson === false) {
                 });
                 const result = await response.json();
                 if (response.status === 401) {
-                    window.location.href = '/cust/sign_in.php';
+                    if (!window.CustomerPendingCart.begin(action, product.id, body.quantity || 0)) {
+                        entry.status.textContent = 'Could not save this cart action. Please try again.';
+                    }
                     return;
                 }
                 if (!response.ok || !result.success) {
@@ -1243,6 +1247,7 @@ if ($categoryNameJson === false) {
                 for (const entry of productControls.values()) {
                     renderCartControl(entry.productGroup, entry.control, entry.status);
                 }
+                await window.CustomerPendingCart.resume();
             } catch (error) {
                 console.error('Could not initialize account and cart controls:', error);
             }

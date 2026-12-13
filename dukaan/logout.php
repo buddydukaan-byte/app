@@ -1,5 +1,6 @@
 <?php
-session_start();
+require_once __DIR__ . '/../src/ShopSession.php';
+ShopSession::start();
 
 // Unset all session variables
 $_SESSION = [];

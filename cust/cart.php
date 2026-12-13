@@ -337,8 +337,32 @@ $googleMapsMapIdJson = json_encode(
             color: white;
             background: var(--green);
         }
-        .user-menu {
+        .customer-location-link {
+            max-width: 260px;
+            min-width: 0;
             margin-left: auto;
+            padding: 6px 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-radius: 10px;
+            color: var(--green-dark);
+            text-decoration: none;
+        }
+        .customer-location-link:hover { background: var(--green-soft); }
+        .customer-location-link svg { width: 20px; height: 20px; flex: 0 0 auto; }
+        .customer-location-copy { min-width: 0; }
+        .customer-location-label { display: block; color: var(--muted); font-size: .68rem; }
+        .customer-location-value {
+            display: block;
+            overflow: hidden;
+            font-size: .8rem;
+            font-weight: 700;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .user-menu {
+            margin-left: 0;
             display: flex;
             align-items: center;
             gap: 16px;
@@ -564,6 +588,7 @@ $googleMapsMapIdJson = json_encode(
         }
         .address-status { grid-column: 1 / -1; min-height: 20px; margin: 0; color: var(--muted); font-size: .82rem; }
         .no-saved-addresses { padding: 18px 22px 20px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+        .no-saved-addresses p { margin: 0 0 12px; }
         .address-confirmation { margin: 0 22px 18px; padding: 12px 14px; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); font-size: .84rem; line-height: 1.5; }
         .address-confirmation label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
         .address-confirmation input { margin-top: 3px; accent-color: var(--green); }
@@ -625,8 +650,10 @@ $googleMapsMapIdJson = json_encode(
                 padding: 10px 14px;
                 gap: 10px;
             }
-            .brand { gap: 8px; font-size: 1.05rem; }
+            .brand { gap: 0; font-size: 0; flex: 0 0 auto; }
             .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+            .customer-location-link { max-width: 150px; padding: 5px 3px; gap: 5px; }
+            .customer-location-value { font-size: .72rem; }
             .user-menu { gap: 8px; }
             .user-info { max-width: 130px; }
             .user-name, .user-phone { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -697,7 +724,10 @@ $googleMapsMapIdJson = json_encode(
 
         @media (max-width: 360px) {
             .header-inner { padding-right: 10px; padding-left: 10px; }
-            .user-info { max-width: 76px; }
+            .brand { gap: 0; font-size: 0; }
+            .customer-location-link { max-width: 105px; }
+            .customer-location-label { display: none; }
+            .user-info { max-width: 64px; }
             main { padding-right: 10px; padding-left: 10px; }
             .cart-item { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 12px; }
             .cart-item-image { width: 56px; height: 56px; }
@@ -719,6 +749,16 @@ $googleMapsMapIdJson = json_encode(
                     </svg>
                 </span>
                 BuddyDukaan
+            </a>
+            <a class="customer-location-link" data-location-link href="/index.php?openLocation=1" aria-label="Change delivery location">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path>
+                    <circle cx="12" cy="10" r="2.5"></circle>
+                </svg>
+                <span class="customer-location-copy">
+                    <span class="customer-location-label">Deliver to</span>
+                    <span class="customer-location-value" data-customer-location>Getting your location…</span>
+                </span>
             </a>
             <div class="user-menu">
                 <div class="user-info">
@@ -851,7 +891,7 @@ $googleMapsMapIdJson = json_encode(
                                         ><?= htmlspecialchars($addressOptionDisplay, ENT_QUOTES, 'UTF-8') ?></option>
                                     <?php endforeach; ?>
                                 </select>
-                                <a class="btn btn-secondary" href="/cust/addresses.php">Manage saved addresses</a>
+                                <a class="btn btn-secondary" href="/cust/addresses.php">Manage Address</a>
                                 <p class="address-status" id="addressStatus" role="status" aria-live="polite">Choose a saved address to compare nearby store offers.</p>
                             </div>
                             <div class="address-confirmation" id="addressConfirmation" hidden>
@@ -862,8 +902,8 @@ $googleMapsMapIdJson = json_encode(
                             </div>
                         <?php else: ?>
                             <div class="no-saved-addresses">
-                                You don’t have a saved delivery address yet.
-                                <a href="/cust/addresses.php">Add a saved address</a> to continue.
+                                <p>You don’t have a saved delivery address yet. Add one to place your order.</p>
+                                <a class="btn btn-primary" href="/cust/addresses.php">Add Address</a>
                             </div>
                         <?php endif; ?>
                     </section>
@@ -935,6 +975,7 @@ $googleMapsMapIdJson = json_encode(
         <?php endif; ?>
     </main>
 
+    <script src="/cust/customer-location.js"></script>
     <script>
         window.cartItemsData = <?= $cartItemsJson ?>;
         window.cartDeliveryPricing = <?= json_encode([

@@ -1,5 +1,6 @@
 <?php
-session_start();
+require_once __DIR__ . '/../src/ShopSession.php';
+ShopSession::start();
 
 // Redirect to login if user is not authenticated
 if (empty($_SESSION['user_id'])) {

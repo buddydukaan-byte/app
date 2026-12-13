@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../src/ShopSession.php';
 require_once __DIR__ . '/../../src/Auth.php';
 require_once __DIR__ . '/../../src/StoreUrl.php';
 
@@ -14,15 +15,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit(0);
 }
 
-require_once __DIR__ . '/../../src/Auth.php';
+ShopSession::start();
 
 $auth = new Auth();
 $pdo = $auth->getDbConnection();
-
-// Start session before any output
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 
 // Debug: log session
 error_log("Session ID: " . session_id());

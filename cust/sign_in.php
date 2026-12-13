@@ -1,6 +1,25 @@
 <?php
 session_start();
 require_once __DIR__ . '/../src/CustomerAuth.php';
+require_once __DIR__ . '/../src/CustomerReturnPath.php';
+
+$redirectAfterSignIn = static function (): void {
+    $returnPath = CustomerReturnPath::validate((string)($_SESSION['customer_signin_return_path'] ?? ''));
+    unset($_SESSION['customer_signin_return_path']);
+    header('Location: ' . ($returnPath ?? '/index.php'));
+    exit;
+};
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $returnPath = CustomerReturnPath::validate(
+        isset($_GET['return']) && is_string($_GET['return']) ? $_GET['return'] : ''
+    );
+    if ($returnPath !== null) {
+        $_SESSION['customer_signin_return_path'] = $returnPath;
+    } else {
+        unset($_SESSION['customer_signin_return_path']);
+    }
+}
 
 $csrfSessionKey = 'customer_signin_csrf';
 if (empty($_SESSION[$csrfSessionKey])) {
@@ -245,8 +264,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['customer_phone'],
                     $_SESSION['customer_country_code']
                 );
-                header('Location: /index.php');
-                exit;
+                $redirectAfterSignIn();
             } else {
                 $errors[] = $result['message'];
                 $step = 'password_setup';
@@ -284,8 +302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['customer_phone'],
                     $_SESSION['customer_country_code']
                 );
-                header('Location: /index.php');
-                exit;
+                $redirectAfterSignIn();
             } else {
                 $errors[] = $result['success'] ? 'Invalid phone number or password' : $result['message'];
                 $step = 'password_login';
@@ -378,8 +395,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['customer_phone'],
                     $_SESSION['customer_country_code']
                 );
-                header('Location: /index.php');
-                exit;
+                $redirectAfterSignIn();
             } else {
                 $errors[] = $result['message'];
             }
@@ -430,8 +446,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Check if already logged in
 if (isset($_SESSION['customer_id'])) {
-    header('Location: /index.php');
-    exit;
+    $redirectAfterSignIn();
 }
 
 // Country codes with flags

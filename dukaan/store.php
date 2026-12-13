@@ -271,6 +271,30 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             gap: 12px;
         }
 
+        .store-location-link {
+            max-width: 190px;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 6px 8px;
+            border-radius: 10px;
+            color: var(--text-secondary);
+            text-decoration: none;
+        }
+        .store-location-link:hover { background: var(--primary-light); color: var(--primary); }
+        .store-location-link svg { width: 19px; height: 19px; flex: 0 0 auto; }
+        .store-location-copy { min-width: 0; }
+        .store-location-label { display: block; color: var(--text-muted); font-size: .65rem; }
+        .store-location-value {
+            display: block;
+            overflow: hidden;
+            font-size: .76rem;
+            font-weight: 650;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
         .store-back-link {
             min-width: 44px;
             height: 44px;
@@ -889,6 +913,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
 
             .header-inner { flex-wrap: nowrap; }
             .header-actions { gap: 6px; }
+            .store-location-link { max-width: 140px; padding: 5px 4px; }
             .store-back-link { width: 40px; min-width: 40px; height: 40px; padding: 0; }
             .store-back-label { display: none; }
 
@@ -964,6 +989,9 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             .store-logo { gap: 8px; }
             .store-logo-mark { width: 38px; height: 38px; flex-basis: 38px; }
             .header-actions { gap: 4px; }
+            .store-location-link { max-width: 90px; gap: 4px; padding: 4px 2px; }
+            .store-location-label { display: none; }
+            .store-location-link svg { width: 17px; height: 17px; }
             .store-account-link svg { width: 18px; height: 18px; }
             .store-account-link { width: 40px; min-width: 40px; height: 40px; }
             .store-cart-link { width: 40px; height: 40px; }
@@ -1019,6 +1047,16 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             </div>
 
             <div class="header-actions">
+                <a class="store-location-link" data-location-link href="/index.php?openLocation=1" aria-label="Change delivery location">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path>
+                        <circle cx="12" cy="10" r="2.5"></circle>
+                    </svg>
+                    <span class="store-location-copy">
+                        <span class="store-location-label">Deliver to</span>
+                        <span class="store-location-value" data-customer-location>Getting your location…</span>
+                    </span>
+                </a>
                 <a href="/cust/sign_in.php" class="store-account-link" id="storeAccountLink" aria-label="Sign in or open your account">
                     <svg id="storeAccountIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="12" cy="8" r="4"></circle>
@@ -1262,6 +1300,8 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         </div>
     </footer>
 
+    <script src="/cust/pending-cart.js"></script>
+    <script src="/cust/customer-location.js"></script>
     <script>
         function retryDriveImage(image) {
             const source = image.dataset.driveSource || image.src;
@@ -1521,7 +1561,9 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 });
                 const result = await response.json();
                 if (response.status === 401) {
-                    window.location.href = '/cust/sign_in.php';
+                    if (!window.CustomerPendingCart.begin(action, productId, body.quantity || 0)) {
+                        group.status.textContent = 'Could not save this cart action. Please try again.';
+                    }
                     return;
                 }
                 if (!response.ok || !result.success) {
@@ -1594,6 +1636,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                     if (selectedVariant) group.selectedVariant = selectedVariant;
                     renderStoreProductCartControl(group);
                 });
+                await window.CustomerPendingCart.resume();
             } catch (error) {
                 console.error('Store cart indicator could not be initialized:', error);
             }
