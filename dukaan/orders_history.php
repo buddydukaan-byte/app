@@ -487,8 +487,15 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
             const ringtone = document.getElementById('history-order-ringtone');
             const soundHelp = document.getElementById('history-sound-help');
             const soundToggle = document.getElementById('history-sound-toggle');
+            const soundPreferenceKey = 'buddydukaan-order-sound-<?= (int)$shop['id'] ?>';
             let pendingIds = null;
+            let soundPlaybackBlocked = false;
             let soundEnabled = false;
+            try {
+                soundEnabled = window.localStorage.getItem(soundPreferenceKey) === 'enabled';
+            } catch (error) {
+                console.warn('Order sound preference could not be loaded:', error);
+            }
 
             function updateSoundToggle() {
                 soundToggle.classList.toggle('is-muted', !soundEnabled);
@@ -501,17 +508,24 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
 
             function playRingtone() {
                 ringtone.play().then(function () {
+                    soundPlaybackBlocked = false;
                     soundHelp.hidden = true;
                 }).catch(function (error) {
                     console.warn('Order ringtone playback was blocked:', error);
-                    soundEnabled = false;
-                    updateSoundToggle();
+                    soundPlaybackBlocked = true;
                     soundHelp.hidden = false;
                 });
             }
 
             soundToggle.addEventListener('click', function () {
-                soundEnabled = !soundEnabled;
+                if (!(soundEnabled && soundPlaybackBlocked)) {
+                    soundEnabled = !soundEnabled;
+                    try {
+                        window.localStorage.setItem(soundPreferenceKey, soundEnabled ? 'enabled' : 'disabled');
+                    } catch (error) {
+                        console.warn('Order sound preference could not be saved:', error);
+                    }
+                }
                 updateSoundToggle();
                 if (!soundEnabled) {
                     ringtone.pause();

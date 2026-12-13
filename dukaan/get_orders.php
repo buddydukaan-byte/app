@@ -252,6 +252,7 @@ if (isset($_GET['poll'])) {
 }
 
 $actionMessage = '';
+$actionSucceeded = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = $_POST['csrf_token'] ?? null;
     $sessionToken = $_SESSION['shop_orders_csrf'] ?? null;
@@ -313,10 +314,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $actionMessage = $accepted === false
                 ? 'This order was already updated or is no longer available.'
                 : $successText;
+            $actionSucceeded = $accepted !== false;
         } catch (Throwable $exception) {
             error_log('Shop order could not be accepted: ' . $exception->getMessage());
             $actionMessage = 'The order could not be accepted right now. Please try again.';
         }
+    }
+    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+        getOrdersRespondJson($actionSucceeded ? 200 : 409, [
+            'success' => $actionSucceeded,
+            'message' => $actionMessage,
+        ]);
     }
 }
 
@@ -430,6 +438,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                 <input type="hidden" name="allocation_id" value="<?= (int)$order['allocation_id'] ?>">
                 <input type="hidden" name="action" value="accept">
                 <button type="submit" class="accept-button">Accept order</button>
+                <span class="action-status" role="status" aria-live="polite"></span>
             </form>
         <?php elseif ($order['status'] === 'accepted'): ?>
             <form method="post" class="accept-form">
@@ -438,6 +447,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                 <input type="hidden" name="allocation_id" value="<?= (int)$order['allocation_id'] ?>">
                 <input type="hidden" name="action" value="ready">
                 <button type="submit" class="accept-button">Mark ready for delivery</button>
+                <span class="action-status" role="status" aria-live="polite"></span>
             </form>
         <?php elseif ($order['accepted_at'] !== null): ?>
             <p class="muted accepted-time">Accepted <?= getOrdersEscape(date('M j, Y, g:i A', strtotime($order['accepted_at']))) ?></p>
@@ -597,6 +607,8 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .accept-form { display: flex; justify-content: flex-end; margin-top: 16px; }
         .accept-button { padding: 11px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 750; cursor: pointer; }
         .accept-button:hover { background: var(--primary-hover); }
+        .accept-button:disabled { opacity: .7; cursor: wait; }
+        .action-status { color: #b42318; font-size: .82rem; }
         .accepted-time { margin: 12px 0 0; font-size: .86rem; }
         .notice { margin-bottom: 16px; padding: 13px 15px; border-radius: 10px; }
         .notice-success { background: #e8f4eb; color: #17613a; }
@@ -751,7 +763,14 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         const shopAvailability = document.getElementById('shop-availability');
         const shopAvailabilityLabel = document.getElementById('shop-availability-label');
         const shopAvailabilityMessage = document.getElementById('shop-availability-message');
+        const soundPreferenceKey = 'buddydukaan-order-sound-<?= (int)$shop['id'] ?>';
+        let soundPlaybackBlocked = false;
         let soundEnabled = false;
+        try {
+            soundEnabled = window.localStorage.getItem(soundPreferenceKey) === 'enabled';
+        } catch (error) {
+            console.warn('Order sound preference could not be loaded:', error);
+        }
 
         function formatCountdown(totalSeconds) {
             const hours = Math.floor(totalSeconds / 3600);
@@ -821,17 +840,24 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
 
         function playRingtone() {
             ringtone.play().then(function () {
+                soundPlaybackBlocked = false;
                 soundHelp.hidden = true;
             }).catch(function (error) {
                 console.warn('Order ringtone playback was blocked:', error);
-                soundEnabled = false;
-                updateSoundToggle();
+                soundPlaybackBlocked = true;
                 soundHelp.hidden = false;
             });
         }
 
         notificationButton.addEventListener('click', function () {
-            soundEnabled = !soundEnabled;
+            if (!(soundEnabled && soundPlaybackBlocked)) {
+                soundEnabled = !soundEnabled;
+                try {
+                    window.localStorage.setItem(soundPreferenceKey, soundEnabled ? 'enabled' : 'disabled');
+                } catch (error) {
+                    console.warn('Order sound preference could not be saved:', error);
+                }
+            }
             updateSoundToggle();
             if (!soundEnabled) {
                 ringtone.pause();
@@ -854,7 +880,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         updatePendingState(pendingIds);
         updateDeadlineTimers();
         window.setInterval(updateDeadlineTimers, 1000);
-        window.setInterval(async function () {
+        async function refreshOrders() {
             try {
                 const response = await fetch(
                     'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&include_orders_html=1&known_ids=' + encodeURIComponent(pendingIds.join(',')),
@@ -885,7 +911,43 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                 console.error('Live shop order refresh failed:', error);
                 updateShopAvailability(null);
             }
-        }, 10000);
+        }
+
+        ordersContainer.addEventListener('submit', async function (event) {
+            const form = event.target.closest('.accept-form');
+            if (!form) return;
+            event.preventDefault();
+
+            const button = form.querySelector('button[type="submit"]');
+            const status = form.querySelector('.action-status');
+            const originalLabel = button.textContent;
+            button.disabled = true;
+            button.textContent = 'Updating…';
+            status.textContent = '';
+
+            try {
+                const response = await fetch(form.action || window.location.href, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new FormData(form),
+                    cache: 'no-store'
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'The order could not be updated. Please try again.');
+                }
+                await refreshOrders();
+            } catch (error) {
+                status.textContent = error.message || 'The order could not be updated. Please try again.';
+                button.disabled = false;
+                button.textContent = originalLabel;
+            }
+        });
+
+        window.setInterval(refreshOrders, 10000);
     }());
 </script>
 </body>
