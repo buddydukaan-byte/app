@@ -5,6 +5,7 @@
     const shopId = controls.dataset.shopId;
     const csrfToken = controls.dataset.csrfToken;
     const publicKey = controls.dataset.vapidPublicKey;
+    const configIssues = controls.dataset.pushConfigIssues;
     const status = controls.querySelector('[data-push-status]');
     const enableButton = controls.querySelector('[data-push-enable]');
     const disableButton = controls.querySelector('[data-push-disable]');
@@ -56,24 +57,36 @@
     }
 
     async function initialize() {
-        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-            setStatus('This browser does not support push notifications.');
-            enableButton.hidden = true;
-            disableButton.hidden = true;
-            return;
-        }
         const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent)
             || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const isStandalone = navigator.standalone === true
             || window.matchMedia('(display-mode: standalone)').matches;
         if (isAppleMobile && !isStandalone) {
-            setStatus('On iPhone or iPad, add BuddyDukaan to the Home Screen before enabling push notifications.');
+            setStatus('On iPhone or iPad, open this page in Safari, choose Share → Add to Home Screen, then launch BuddyDukaan from its Home Screen icon to enable push notifications.');
+            enableButton.hidden = true;
+            disableButton.hidden = true;
+            return;
+        }
+        const iosVersion = navigator.userAgent.match(/OS (\d+)[._](\d+)/);
+        const supportsIosWebPush = iosVersion !== null
+            && (Number(iosVersion[1]) > 16
+                || (Number(iosVersion[1]) === 16 && Number(iosVersion[2]) >= 4));
+        if (isAppleMobile && !supportsIosWebPush) {
+            setStatus('Web Push on iPhone or iPad requires iOS/iPadOS 16.4 or newer. Update iOS, then add BuddyDukaan to the Home Screen.');
+            enableButton.hidden = true;
+            disableButton.hidden = true;
+            return;
+        }
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+            setStatus('Push notifications are unavailable in this browser context. Open the HTTPS site in an up-to-date supported browser; on iPhone/iPad, launch it from the Home Screen.');
             enableButton.hidden = true;
             disableButton.hidden = true;
             return;
         }
         if (!publicKey) {
-            setStatus('Push notifications are not configured on this server.');
+            setStatus(configIssues
+                ? 'Push notifications are not configured: ' + configIssues
+                : 'Push notifications are not configured on this server. Check that the latest app code is deployed.');
             enableButton.hidden = true;
             disableButton.hidden = true;
             return;

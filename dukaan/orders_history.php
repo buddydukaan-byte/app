@@ -78,9 +78,11 @@ $shopTheme = ShopThemeSettings::getOrDefault(
 if (empty($_SESSION['shop_push_csrf'])) {
     $_SESSION['shop_push_csrf'] = bin2hex(random_bytes(32));
 }
-$pushVapidPublicKey = ShopPushNotifications::isConfigured()
+$pushConfigurationStatus = ShopPushNotifications::configurationStatus();
+$pushVapidPublicKey = $pushConfigurationStatus['configured']
     ? ShopPushNotifications::publicKey()
     : '';
+$pushConfigurationIssues = implode(' ', $pushConfigurationStatus['issues']);
 
 $presenceError = '';
 try {
@@ -204,6 +206,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#17613a">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="manifest" href="../site.webmanifest">
     <title>Orders History | BuddyDukaan</title>
@@ -376,6 +379,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         data-shop-id="<?= (int)$shop['id'] ?>"
         data-csrf-token="<?= orderHistoryEscape($_SESSION['shop_push_csrf']) ?>"
         data-vapid-public-key="<?= orderHistoryEscape($pushVapidPublicKey) ?>"
+        data-push-config-issues="<?= orderHistoryEscape($pushConfigurationIssues) ?>"
         aria-label="Push order notifications"
     >
         <p data-push-status role="status" aria-live="polite">Checking notification settings...</p>

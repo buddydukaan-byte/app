@@ -1748,7 +1748,17 @@ $googleMapsMapIdJson = json_encode(
                             surcharge_accepted: document.getElementById('confirmStoreSurcharge').checked
                         })
                     });
-                    const result = await response.json();
+                    const responseText = await response.text();
+                    let result;
+                    try {
+                        result = JSON.parse(responseText);
+                    } catch {
+                        throw new Error(
+                            'The order service returned an invalid response (HTTP '
+                            + response.status
+                            + '). Check your order history before trying again.'
+                        );
+                    }
                     if (!response.ok || !result.success) {
                         const message = result.message || 'Your order could not be placed. Please try again.';
                         throw new Error(result.diagnostic ? message + ' (' + result.diagnostic + ')' : message);

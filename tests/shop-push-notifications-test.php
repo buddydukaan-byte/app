@@ -16,7 +16,7 @@ foreach ($environmentNames as $name) {
 $_ENV['VAPID_PUBLIC_KEY'] = str_repeat('A', 87);
 $_ENV['VAPID_PRIVATE_KEY'] = str_repeat('A', 43);
 $_ENV['VAPID_SUBJECT'] = 'mailto:push-test@example.com';
-if (!ShopPushNotifications::isConfigured()) {
+if (!ShopPushNotifications::configurationStatus()['configured']) {
     throw new RuntimeException('Expected valid VAPID settings in the PHP environment.');
 }
 
@@ -24,8 +24,15 @@ unset($_ENV['VAPID_PUBLIC_KEY'], $_ENV['VAPID_PRIVATE_KEY'], $_ENV['VAPID_SUBJEC
 putenv('VAPID_PUBLIC_KEY=' . str_repeat('B', 87));
 putenv('VAPID_PRIVATE_KEY=' . str_repeat('B', 43));
 putenv('VAPID_SUBJECT=mailto:push-test@example.com');
-if (!ShopPushNotifications::isConfigured()) {
+if (!ShopPushNotifications::configurationStatus()['configured']) {
     throw new RuntimeException('Expected valid VAPID settings from the process environment.');
+}
+
+putenv('VAPID_PRIVATE_KEY');
+$configurationStatus = ShopPushNotifications::configurationStatus();
+if ($configurationStatus['configured']
+    || !in_array('VAPID_PRIVATE_KEY is not available to PHP.', $configurationStatus['issues'], true)) {
+    throw new RuntimeException('Expected the missing VAPID private key to be identified without revealing its value.');
 }
 
 foreach ($environmentNames as $name) {

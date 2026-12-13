@@ -21,13 +21,36 @@ final class ShopPushNotifications
 
     public static function isConfigured(): bool
     {
+        return self::configurationStatus()['configured'];
+    }
+
+    public static function configurationStatus(): array
+    {
         $publicKey = self::publicKey();
         $privateKey = self::environmentValue('VAPID_PRIVATE_KEY');
         $subject = self::environmentValue('VAPID_SUBJECT');
+        $issues = [];
 
-        return preg_match('/\A[A-Za-z0-9_-]{87}\z/', $publicKey) === 1
-            && preg_match('/\A[A-Za-z0-9_-]{43}\z/', $privateKey) === 1
-            && preg_match('/\A(?:mailto:[^\s]+|https:\/\/[^\s]+)\z/i', $subject) === 1;
+        if (preg_match('/\A[A-Za-z0-9_-]{87}\z/', $publicKey) !== 1) {
+            $issues[] = $publicKey === ''
+                ? 'VAPID_PUBLIC_KEY is not available to PHP.'
+                : 'VAPID_PUBLIC_KEY must be 87 URL-safe characters (current length: ' . strlen($publicKey) . ').';
+        }
+        if (preg_match('/\A[A-Za-z0-9_-]{43}\z/', $privateKey) !== 1) {
+            $issues[] = $privateKey === ''
+                ? 'VAPID_PRIVATE_KEY is not available to PHP.'
+                : 'VAPID_PRIVATE_KEY must be 43 URL-safe characters (current length: ' . strlen($privateKey) . ').';
+        }
+        if (preg_match('/\A(?:mailto:[^\s]+|https:\/\/[^\s]+)\z/i', $subject) !== 1) {
+            $issues[] = $subject === ''
+                ? 'VAPID_SUBJECT is not available to PHP.'
+                : 'VAPID_SUBJECT must start with mailto: or https:// and contain no spaces.';
+        }
+
+        return [
+            'configured' => $issues === [],
+            'issues' => $issues,
+        ];
     }
 
     private static function environmentValue(string $name): string
