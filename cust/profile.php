@@ -253,6 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $auth instanceof CustomerAuth && $p
         a { color: var(--green-dark); text-decoration: none; font-weight: 650; }
         .site-header { position: sticky; top: 0; z-index: 2; background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); }
         .header-inner { max-width: 960px; min-height: 64px; margin: auto; padding: 10px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        .header-actions { display: flex; align-items: center; gap: 10px; }
         .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--green-dark); font-size: 1.15rem; font-weight: 800; }
         .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; color: #fff; background: var(--green); }
         main { max-width: 960px; margin: auto; padding: 30px 24px 60px; }
@@ -295,8 +296,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $auth instanceof CustomerAuth && $p
             .form-grid, .account-details { grid-template-columns: 1fr; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <link rel="stylesheet" href="/cust/theme.css?v=5">
     <script src="/cust/theme.js?v=4" defer></script>
+    <script src="/cust/cart-nav.js?v=1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -305,7 +307,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $auth instanceof CustomerAuth && $p
             <span class="brand-mark" aria-hidden="true">B</span>
             BuddyDukaan
         </a>
-        <a class="btn btn-secondary" href="/cust/dashboard.php">Dashboard</a>
+        <nav class="header-actions" aria-label="Customer navigation">
+            <a class="customer-cart-link" href="/cust/cart.php" aria-label="Shopping cart" title="Cart">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+                    <path d="M3 6h18M16 10a4 4 0 0 1-8 0"></path>
+                </svg>
+                <span class="customer-cart-count" data-customer-cart-count hidden>0</span>
+            </a>
+            <a class="btn btn-secondary" href="/cust/dashboard.php">Dashboard</a>
+        </nav>
     </div>
 </header>
 <main>

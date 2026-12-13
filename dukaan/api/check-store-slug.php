@@ -1,6 +1,7 @@
 <?php
 
-session_start();
+require_once __DIR__ . '/../../src/ShopSession.php';
+ShopSession::start();
 header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../../src/StoreSlug.php';
 

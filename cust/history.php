@@ -121,6 +121,7 @@ try {
         .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--green-dark); font-size: 1.15rem; font-weight: 800; }
         .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; color: white; background: var(--green); }
         .back-link { font-size: .9rem; }
+        .header-actions { display: flex; align-items: center; gap: 14px; }
         main { max-width: 1000px; margin: 0 auto; padding: 32px 24px 64px; }
         .page-heading { margin-bottom: 24px; }
         .page-heading h1 { margin: 0 0 8px; font-size: clamp(1.6rem, 4vw, 2rem); }
@@ -159,8 +160,9 @@ try {
             .pagination { align-items: flex-start; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <link rel="stylesheet" href="/cust/theme.css?v=5">
     <script src="/cust/theme.js?v=4" defer></script>
+    <script src="/cust/cart-nav.js?v=1" defer></script>
 </head>
 <body>
     <header class="site-header">
@@ -169,7 +171,16 @@ try {
                 <span class="brand-mark" aria-hidden="true">B</span>
                 BuddyDukaan
             </a>
-            <a class="back-link" href="/cust/dashboard.php">Back to dashboard</a>
+            <nav class="header-actions" aria-label="Customer navigation">
+                <a class="customer-cart-link" href="/cust/cart.php" aria-label="Shopping cart" title="Cart">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+                        <path d="M3 6h18M16 10a4 4 0 0 1-8 0"></path>
+                    </svg>
+                    <span class="customer-cart-count" data-customer-cart-count hidden>0</span>
+                </a>
+                <a class="back-link" href="/cust/dashboard.php">Back to dashboard</a>
+            </nav>
         </div>
     </header>
     <main>

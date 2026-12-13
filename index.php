@@ -4,18 +4,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 $dotenv = Dotenv\Dotenv::createImmutable(__DIR__);
 $dotenv->safeLoad();
 $customerIsLoggedIn = !empty($_SESSION['customer_id']);
-$addressStageCsrfToken = '';
-if ($customerIsLoggedIn) {
-    if (empty($_SESSION['cust_address_csrf'])) {
-        $_SESSION['cust_address_csrf'] = bin2hex(random_bytes(32));
-    }
-    $addressStageCsrfToken = $_SESSION['cust_address_csrf'];
-}
 $customerIsLoggedInJson = json_encode($customerIsLoggedIn);
-$addressStageCsrfTokenJson = json_encode(
-    $addressStageCsrfToken,
-    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
-);
 $categoryImages = [];
 $categoryImageDirectory = __DIR__ . '/images/categories';
 $categoryImageFiles = scandir($categoryImageDirectory);
@@ -765,10 +754,10 @@ $googleMapsApiKeyJson = json_encode(
         </div>
     </dialog>
 
+    <script src="/cust/pending-cart.js"></script>
     <script>
         const GOOGLE_MAPS_API_KEY = <?php echo $googleMapsApiKeyJson; ?>;
         const customerIsLoggedIn = <?php echo $customerIsLoggedInJson; ?>;
-        const addressStageCsrfToken = <?php echo $addressStageCsrfTokenJson; ?>;
         const categoryGrid = document.getElementById('categoryGrid');
         const searchInput = document.getElementById('searchInput');
         const searchTypeSelect = document.getElementById('searchType');
@@ -799,8 +788,6 @@ $googleMapsApiKeyJson = json_encode(
         let selectedLocation = null;
         let defaultCustomerAddress = null;
         let defaultCustomerAddressLabel = '';
-        let defaultCustomerAddressError = '';
-        let customerAddressCompletionRequired = false;
         let locationSelectionVersion = 0;
         let pendingLocation = null;
         let locationMapInstance = null;
@@ -997,7 +984,10 @@ $googleMapsApiKeyJson = json_encode(
                 });
                 const result = await response.json();
                 if (response.status === 401) {
-                    window.location.href = '/cust/sign_in.php';
+                    if (!window.CustomerPendingCart.begin('add_to_cart', product.id, 1)) {
+                        status.textContent = 'Could not save this cart action. Please try again.';
+                        button.textContent = 'ADD';
+                    }
                     return;
                 }
                 if (!response.ok || !result.success) {
@@ -1079,9 +1069,7 @@ $googleMapsApiKeyJson = json_encode(
                 if (searchType === 'shop') {
                     if (!selectedLocation) {
                         categoryTitle.textContent = 'Shop Search Results';
-                        showCategoryMessage(customerAddressCompletionRequired
-                            ? 'Select a location to complete and save your default delivery address before searching nearby shops.'
-                            : 'Choose your delivery location in the header to filter shops by distance.');
+                        showCategoryMessage('Choose your delivery location in the header to filter shops by distance.');
                         return;
                     }
                     const params = new URLSearchParams({
@@ -1183,8 +1171,13 @@ $googleMapsApiKeyJson = json_encode(
 
             try {
                 const destination = new URL(returnTo, window.location.origin);
-                if (destination.origin !== window.location.origin || destination.pathname !== '/category.php') {
-                    throw new Error('The requested return address is not a category page.');
+                const isStorePage = /^\/[a-z0-9][a-z0-9-]{2,78}[a-z0-9]$/i.test(destination.pathname);
+                const isAllowedPage = destination.pathname === '/category.php'
+                    || destination.pathname === '/cust/cart.php'
+                    || destination.pathname === '/dukaan/store.php'
+                    || isStorePage;
+                if (destination.origin !== window.location.origin || !isAllowedPage) {
+                    throw new Error('The requested return address is not a supported shopping page.');
                 }
                 window.location.assign(destination.pathname + destination.search + destination.hash);
             } catch (error) {
@@ -1215,9 +1208,11 @@ $googleMapsApiKeyJson = json_encode(
             const initialSelectionVersion = locationSelectionVersion;
             if (!navigator.geolocation) {
                 writeLocationCache(null);
+                locationValue.textContent = 'Location unavailable';
                 return;
             }
 
+            locationValue.textContent = 'Getting your location…';
             navigator.geolocation.getCurrentPosition(async position => {
                 if (locationSelectionVersion !== initialSelectionVersion) return;
                 const latitude = position.coords.latitude;
@@ -1233,7 +1228,10 @@ $googleMapsApiKeyJson = json_encode(
                 if (locationSelectionVersion !== requestSelectionVersion) return;
                 setSelectedLocation({ ...fallbackLocation, label: resolved.label });
             }, error => {
-                if (locationSelectionVersion === initialSelectionVersion) writeLocationCache(null);
+                if (locationSelectionVersion === initialSelectionVersion) {
+                    writeLocationCache(null);
+                    locationValue.textContent = 'Location unavailable';
+                }
                 console.warn('Could not detect the customer location:', error.message);
             }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
         }
@@ -1247,7 +1245,11 @@ $googleMapsApiKeyJson = json_encode(
                 detectLocationForSession();
                 return;
             }
-            if (cached.location) setSelectedLocation(cached.location, false);
+            if (cached.location) {
+                setSelectedLocation(cached.location, false);
+            } else {
+                locationValue.textContent = 'Location unavailable';
+            }
         }
 
         async function loadDefaultCustomerAddress() {
@@ -1264,7 +1266,6 @@ $googleMapsApiKeyJson = json_encode(
 
                 defaultCustomerAddress = result.location;
                 defaultCustomerAddressLabel = result.address_label;
-                customerAddressCompletionRequired = result.completion_required;
                 if (defaultCustomerAddressLabel) {
                     locationValue.textContent = defaultCustomerAddressLabel;
                     locationButton.title = defaultCustomerAddressLabel;
@@ -1275,18 +1276,19 @@ $googleMapsApiKeyJson = json_encode(
                     if (locationDialog.open && !pendingLocation) renderLocationPreview(defaultCustomerAddress);
                     return;
                 }
+                if (defaultCustomerAddressLabel) return;
 
-                if (customerAddressCompletionRequired) {
-                    locationError.textContent = defaultCustomerAddressLabel
-                        ? 'Your saved default address needs a map location. Choose a location to create a complete default address.'
-                        : 'Choose a location to create and save your default delivery address.';
-                    if (!locationDialog.open) locationDialog.showModal();
-                    if (searchTypeSelect.value === 'shop') handleSearch();
+                const cached = readLocationCache();
+                if (cached && cached.location) {
+                    setSelectedLocation(cached.location, false);
+                } else if (cached) {
+                    locationValue.textContent = 'Location unavailable';
+                } else {
+                    detectLocationForSession();
                 }
             } catch (error) {
-                defaultCustomerAddressError = error.message
+                locationError.textContent = error.message
                     || 'Your saved delivery address could not be loaded. Choose a location to find nearby shops.';
-                locationError.textContent = defaultCustomerAddressError;
                 console.error('Could not load the customer default address:', error);
             }
         }
@@ -1584,30 +1586,6 @@ $googleMapsApiKeyJson = json_encode(
         });
         useSelectedLocationButton.addEventListener('click', () => {
             if (!pendingLocation) return;
-            if (customerAddressCompletionRequired) {
-                const stageForm = document.createElement('form');
-                stageForm.method = 'post';
-                stageForm.action = '/cust/addresses.php';
-                for (const [name, value] of Object.entries({
-                    csrf_token: addressStageCsrfToken,
-                    action: 'stage_location',
-                    latitude: String(pendingLocation.latitude),
-                    longitude: String(pendingLocation.longitude),
-                    location_label: pendingLocation.label === formatCoordinates(
-                        pendingLocation.latitude,
-                        pendingLocation.longitude
-                    ) ? '' : pendingLocation.label
-                })) {
-                    const input = document.createElement('input');
-                    input.type = 'hidden';
-                    input.name = name;
-                    input.value = value;
-                    stageForm.appendChild(input);
-                }
-                document.body.appendChild(stageForm);
-                stageForm.submit();
-                return;
-            }
             setSelectedLocation(pendingLocation);
             locationDialog.close();
         });
@@ -1679,7 +1657,8 @@ $googleMapsApiKeyJson = json_encode(
                                         if (result.success) {
                                             updateCartVisibility(result.authenticated);
                                             if (result.authenticated) {
-                                                updateCartCount();
+                                                await updateCartCount();
+                                                await window.CustomerPendingCart.resume();
                                             }
                                         }
                                     } catch (error) {
