@@ -80,9 +80,11 @@ if (empty($_SESSION['shop_orders_csrf'])) {
 if (empty($_SESSION['shop_push_csrf'])) {
     $_SESSION['shop_push_csrf'] = bin2hex(random_bytes(32));
 }
-$pushVapidPublicKey = ShopPushNotifications::isConfigured()
+$pushConfigurationStatus = ShopPushNotifications::configurationStatus();
+$pushVapidPublicKey = $pushConfigurationStatus['configured']
     ? ShopPushNotifications::publicKey()
     : '';
+$pushConfigurationIssues = implode(' ', $pushConfigurationStatus['issues']);
 
 function getOrderStoreStatus(PDO $db, int $shopId): array
 {
@@ -505,6 +507,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#17613a">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="manifest" href="../site.webmanifest">
     <title>Get the Orders | BuddyDukaan</title>
@@ -703,6 +706,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         data-shop-id="<?= (int)$shop['id'] ?>"
         data-csrf-token="<?= getOrdersEscape($_SESSION['shop_push_csrf']) ?>"
         data-vapid-public-key="<?= getOrdersEscape($pushVapidPublicKey) ?>"
+        data-push-config-issues="<?= getOrdersEscape($pushConfigurationIssues) ?>"
         aria-label="Push order notifications"
     >
         <p data-push-status role="status" aria-live="polite">Checking notification settings...</p>

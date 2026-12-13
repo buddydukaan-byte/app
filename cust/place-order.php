@@ -1,7 +1,10 @@
 <?php
-session_start();
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+$placeOrderOutputBufferLevel = ob_get_level();
+ob_start();
 
-require_once __DIR__ . '/../src/CustomerOrderService.php';
+session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
@@ -9,6 +12,10 @@ header('X-Content-Type-Options: nosniff');
 
 function placeOrderRespond(int $status, array $response): void
 {
+    global $placeOrderOutputBufferLevel;
+    while (ob_get_level() > $placeOrderOutputBufferLevel) {
+        ob_end_clean();
+    }
     http_response_code($status);
     echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
@@ -65,6 +72,7 @@ if ((float)($deliveryQuote['selected_store_surcharge'] ?? 0) > 0
 }
 
 try {
+    require_once __DIR__ . '/../src/CustomerOrderService.php';
     $orderReference = (new CustomerOrderService())->placeFromCart(
         (int)$customerId,
         (int)$addressId,
@@ -85,6 +93,9 @@ try {
         'success' => false,
         'message' => 'Your order could not be placed right now. Please try again later.',
     ];
+    if (str_contains($exception->getMessage(), 'Composer detected issues in your platform')) {
+        $response['message'] = 'The order service needs PHP 8.2 or newer. Update the Render service runtime and redeploy.';
+    }
     if (placeOrderIsLocalRequest()) {
         $response['diagnostic'] = get_class($exception) . ': ' . $exception->getMessage();
     }
