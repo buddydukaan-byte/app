@@ -10,6 +10,7 @@ if (empty($_SESSION['user_id'])) {
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopAvailability.php';
 require_once __DIR__ . '/../src/ShopPushNotifications.php';
+require_once __DIR__ . '/../src/ShopThemeSettings.php';
 
 function getOrdersRespondJson(int $status, array $response): void
 {
@@ -43,8 +44,11 @@ if ($userId === false || $userId < 1 || $shopId === false || $shopId < 1) {
 
 $auth = new Auth();
 $db = $auth->getDbConnection();
+if (!isset($_GET['poll'])) {
+    ShopThemeSettings::ensureSchema($db);
+}
 $shopStatement = $db->prepare(
-    'SELECT id, name, logo_url, is_active, is_online
+    'SELECT id, name, logo_url, store_theme, is_active, is_online
      FROM shops
      WHERE id = ? AND user_id = ?'
 );
@@ -57,6 +61,9 @@ if (!$shop) {
     header('Location: Dashboard.php?tab=dashboard');
     exit;
 }
+$shopTheme = ShopThemeSettings::getOrDefault(
+    isset($shop['store_theme']) ? (string)$shop['store_theme'] : null
+);
 
 if (
     $_SERVER['REQUEST_METHOD'] === 'GET'
@@ -493,7 +500,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
 }
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="<?= getOrdersEscape($shopTheme) ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -502,7 +509,15 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
     <link rel="manifest" href="../site.webmanifest">
     <title>Get the Orders | BuddyDukaan</title>
     <style>
-        :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f3f7f4; }
+        :root { --primary: #0284c7; --primary-hover: #0369a1; --primary-light: #e0f2fe; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f3f7f4; }
+        [data-theme="ocean"] { --primary: #0284c7; --primary-hover: #0369a1; --primary-light: #e0f2fe; }
+        [data-theme="sunset"] { --primary: #ea580c; --primary-hover: #c2410c; --primary-light: #ffedd5; }
+        [data-theme="forest"] { --primary: #16a34a; --primary-hover: #15803d; --primary-light: #dcfce7; }
+        [data-theme="violet"] { --primary: #7c3aed; --primary-hover: #6d28d9; --primary-light: #f5f3ff; }
+        [data-theme="rose"] { --primary: #e11d48; --primary-hover: #be123c; --primary-light: #fff1f2; }
+        [data-theme="amber"] { --primary: #d97706; --primary-hover: #b45309; --primary-light: #fffbeb; }
+        [data-theme="cyan"] { --primary: #0891b2; --primary-hover: #0e7490; --primary-light: #ecfeff; }
+        [data-theme="indigo"] { --primary: #4f46e5; --primary-hover: #4338ca; --primary-light: #eef2ff; }
         * { box-sizing: border-box; }
         body { margin: 0; }
         .topbar { position: sticky; top: 0; z-index: 2; padding: 13px max(18px, calc((100% - 1040px) / 2)); background: #fff; border-bottom: 1px solid #e1e9e2; }
@@ -518,17 +533,20 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .nav-menu { position: relative; }
         .nav-menu summary { list-style: none; }
         .nav-menu summary::-webkit-details-marker { display: none; }
-        .nav-menu-toggle { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 9px 13px; border: 1px solid #d6e2d8; border-radius: 9px; background: #f8fbf8; color: #17613a; font: inherit; font-weight: 700; cursor: pointer; }
+        .nav-menu-toggle { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 9px 13px; border: 1px solid #d6e2d8; border-radius: 9px; background: #f8fbf8; color: var(--primary); font: inherit; font-weight: 700; cursor: pointer; }
         .nav-menu-toggle svg { width: 18px; height: 18px; }
-        .nav-menu-toggle:focus-visible { outline: 3px solid #b7dfc0; outline-offset: 2px; }
+        .nav-menu-toggle:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 2px; }
         .nav-menu-panel { position: absolute; top: calc(100% + 9px); right: 0; z-index: 5; display: none; width: min(280px, calc(100vw - 28px)); padding: 9px; border: 1px solid #e1e9e2; border-radius: 11px; background: #fff; box-shadow: 0 10px 28px rgba(22, 50, 31, .15); }
         .nav-menu[open] .nav-menu-panel { display: flex; flex-direction: column; gap: 3px; }
         .nav-menu-account { margin: 0 2px 4px; padding: 9px; border-bottom: 1px solid #e8eee9; }
-        .nav-menu-link { display: block; padding: 10px 11px; border-radius: 7px; color: #17613a; font-weight: 650; text-decoration: none; }
-        .nav-menu-link:hover, .nav-menu-link[aria-current="page"] { background: #eff8f0; text-decoration: none; }
-        .notification-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #d6e2d8; border-radius: 50%; background: #f8fbf8; color: #17613a; cursor: pointer; }
-        .notification-button:disabled { cursor: default; opacity: .7; }
+        .nav-menu-link { display: block; padding: 10px 11px; border-radius: 7px; color: var(--primary); font-weight: 650; text-decoration: none; }
+        .nav-menu-link:hover, .nav-menu-link[aria-current="page"] { background: var(--primary-light); text-decoration: none; }
+        .notification-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #d6e2d8; border-radius: 50%; background: #f8fbf8; color: var(--primary); cursor: pointer; }
+        .notification-button.is-muted { color: #647168; }
+        .notification-button:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 2px; }
         .notification-button svg { width: 22px; height: 22px; }
+        .sound-off-line.is-hidden { display: none; }
+        .notification-button.is-muted .sound-off-line { stroke: #dc2626; }
         .notification-button.is-ringing { border-color: #fca5a5; background: #fff1f0; color: #b42318; box-shadow: 0 0 0 4px rgba(220, 38, 38, .1); }
         .notification-button.is-ringing svg { transform-origin: 50% 10%; animation: notification-ring .9s ease-in-out infinite; }
         @keyframes notification-ring {
@@ -574,8 +592,8 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .amount { text-align: right; white-space: nowrap; }
         .order-total { display: flex; justify-content: space-between; gap: 12px; padding: 13px 8px 0; }
         .accept-form { display: flex; justify-content: flex-end; margin-top: 16px; }
-        .accept-button { padding: 11px 18px; border: 0; border-radius: 8px; background: #16a34a; color: #fff; font: inherit; font-weight: 750; cursor: pointer; }
-        .accept-button:hover { background: #15803d; }
+        .accept-button { padding: 11px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 750; cursor: pointer; }
+        .accept-button:hover { background: var(--primary-hover); }
         .accepted-time { margin: 12px 0 0; font-size: .86rem; }
         .notice { margin-bottom: 16px; padding: 13px 15px; border-radius: 10px; }
         .notice-success { background: #e8f4eb; color: #17613a; }
@@ -584,7 +602,8 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .sound-help { margin: 0; color: #647168; font-size: .82rem; }
         .push-alert-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 13px 15px; border: 1px solid #d6e2d8; border-radius: 10px; background: #fff; }
         .push-alert-controls p { flex: 1 1 240px; margin: 0; color: #526357; font-size: .86rem; }
-        .push-alert-controls button { padding: 9px 13px; border: 0; border-radius: 8px; background: #17613a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+        .push-alert-controls button { padding: 9px 13px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+        .push-alert-controls button:hover { background: var(--primary-hover); }
         .push-alert-controls button:disabled { opacity: .65; cursor: wait; }
         .push-alert-controls [hidden] { display: none; }
         @media (max-width: 760px) {
@@ -646,10 +665,11 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
             <span class="brand-name"><?= getOrdersEscape($shop['name']) ?> · Orders</span>
         </a>
         <div class="topbar-actions">
-            <button type="button" class="notification-button" id="notification-button" aria-label="Enable order sounds" title="Enable or test order sounds">
+            <button type="button" class="notification-button is-muted" id="notification-button" aria-label="Enable order sound" title="Enable order sound" aria-pressed="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                     <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
                     <path d="M10 21h4"></path>
+                    <path class="sound-off-line" d="M4 4 20 20"></path>
                 </svg>
                 <span class="notification-count" id="notification-count" hidden>0</span>
             </button>
@@ -772,45 +792,61 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         function updatePendingState(ids) {
             notificationCount.textContent = String(ids.length);
             notificationCount.hidden = ids.length === 0;
-            notificationButton.classList.toggle('is-ringing', ids.length > 0);
-            notificationButton.setAttribute(
-                'aria-label',
-                ids.length === 0
-                    ? 'Order sound alerts'
-                    : ids.length + ' pending order' + (ids.length === 1 ? '' : 's')
-            );
+            notificationButton.classList.toggle('is-ringing', soundEnabled && ids.length > 0);
             if (ids.length === 0) {
                 ringtone.pause();
                 ringtone.currentTime = 0;
                 return;
             }
-            if (ringtone.paused) {
-                ringtone.play().then(function () {
-                    soundEnabled = true;
-                    soundHelp.hidden = true;
-                }).catch(function () {
-                    soundHelp.hidden = false;
-                });
+            if (soundEnabled && ringtone.paused) {
+                playRingtone();
             }
         }
 
-        notificationButton.addEventListener('click', function () {
+        function updateSoundToggle() {
+            notificationButton.classList.toggle('is-muted', !soundEnabled);
+            notificationButton.classList.toggle('is-ringing', soundEnabled && pendingIds.length > 0);
+            notificationButton.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+            notificationButton.setAttribute(
+                'aria-label',
+                soundEnabled ? 'Mute order sound' : 'Enable order sound'
+            );
+            notificationButton.title = soundEnabled ? 'Mute order sound' : 'Enable order sound';
+            notificationButton.querySelector('.sound-off-line').classList.toggle('is-hidden', soundEnabled);
+        }
+
+        function playRingtone() {
             ringtone.play().then(function () {
-                soundEnabled = true;
                 soundHelp.hidden = true;
-                if (pendingIds.length === 0) {
-                    window.setTimeout(function () {
-                        if (pendingIds.length === 0) {
-                            ringtone.pause();
-                            ringtone.currentTime = 0;
-                        }
-                    }, 1000);
-                }
-            }).catch(function () {
+            }).catch(function (error) {
+                console.warn('Order ringtone playback was blocked:', error);
+                soundEnabled = false;
+                updateSoundToggle();
                 soundHelp.hidden = false;
             });
+        }
+
+        notificationButton.addEventListener('click', function () {
+            soundEnabled = !soundEnabled;
+            updateSoundToggle();
+            if (!soundEnabled) {
+                ringtone.pause();
+                ringtone.currentTime = 0;
+                soundHelp.hidden = true;
+                return;
+            }
+            playRingtone();
+            if (pendingIds.length === 0) {
+                window.setTimeout(function () {
+                    if (soundEnabled && pendingIds.length === 0) {
+                        ringtone.pause();
+                        ringtone.currentTime = 0;
+                    }
+                }, 1000);
+            }
         });
 
+        updateSoundToggle();
         updatePendingState(pendingIds);
         updateDeadlineTimers();
         window.setInterval(updateDeadlineTimers, 1000);
