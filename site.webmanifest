@@ -1,0 +1,18 @@
+{
+    "id": "/dukaan/",
+    "name": "BuddyDukaan Shopkeeper",
+    "short_name": "BuddyDukaan",
+    "start_url": "/dukaan/get_orders.php",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f3f7f4",
+    "theme_color": "#17613a",
+    "icons": [
+        {
+            "src": "/images/buddydukaan-push-icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ]
+}

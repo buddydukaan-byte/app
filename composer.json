@@ -5,6 +5,7 @@
         "vlucas/phpdotenv": "5.6",
         "ext-pdo_pgsql": "*",
         "phpmailer/phpmailer": "^7.2",
-        "guzzlehttp/guzzle": "^7.8"
+        "guzzlehttp/guzzle": "^7.8",
+        "minishlink/web-push": "^9.0"
     }
 }

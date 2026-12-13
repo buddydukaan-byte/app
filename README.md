@@ -5,7 +5,7 @@
 Requirements: Docker Desktop (or Docker Engine with the Compose plugin) and a PostgreSQL database.
 
 1. Copy `.env.example` to `.env`.
-2. Set `DATABASE_URL` to a reachable PostgreSQL connection URL. Set the SMTP, Maps, CAPTCHA, and MSG91 values needed for the features you want to test.
+2. Set `DATABASE_URL` to a reachable PostgreSQL connection URL. Set the SMTP, Maps, CAPTCHA, and MSG91 values needed for the features you want to test. Add VAPID keys to enable shopkeeper push notifications.
 3. Build and start the web app:
 
    ```sh
@@ -37,8 +37,17 @@ Apply the SQL files to the same PostgreSQL database in dependency order after th
 7. `database/shop_order_acceptance.sql`
 8. `database/shop_order_policy.sql`
 9. `database/shopkeeper_store_presence.sql`
+10. `database/shop_push_subscriptions.sql`
 
-The delivery migrations add checkout fee and payout snapshots, per-shop delivery-fee and contribution records, and editable delivery-policy defaults. The shop order acceptance migration adds per-store acceptance state. The shop order policy migration adds global acceptance/preparation deadlines and per-order deadline snapshots; defaults are 5 minutes to accept and 30 minutes to prepare. Orders that miss a deadline remain flagged for Admin follow-up until that specific follow-up is marked reviewed. Shopkeepers can open **Get the Orders** from their dashboard, accept an order by its configured deadline, and mark it ready for delivery by its preparation deadline. New orders inherit the current acceptance deadline, and accepting an order starts its preparation timer. The inbox checks for new orders every 10 seconds, shows a notification count, and loops the order ringtone while any order remains pending. Browser autoplay restrictions may require clicking the bell once to enable sound.
+The delivery migrations add checkout fee and payout snapshots, per-shop delivery-fee and contribution records, and editable delivery-policy defaults. The shop order acceptance migration adds per-store acceptance state. The shop order policy migration adds global acceptance/preparation deadlines and per-order deadline snapshots; defaults are 5 minutes to accept and 30 minutes to prepare. Orders that miss a deadline remain flagged for Admin follow-up until that specific follow-up is marked reviewed. Shopkeepers can open **Get the Orders** from their dashboard, accept an order by its configured deadline, and mark it ready for delivery by its preparation deadline. New orders inherit the current acceptance deadline, and accepting an order starts its preparation timer. The inbox checks for new orders every 10 seconds, shows a notification count, and loops the order ringtone while any order remains pending. The in-page MP3 is subject to browser autoplay restrictions; use Web Push alerts for reliable background notifications.
+
+Shopkeepers can enable Web Push alerts once from **Get the Orders** or **Orders History**. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in the deployment environment, then generate a keypair with:
+
+```sh
+php -r "require 'vendor/autoload.php'; var_export(\Minishlink\WebPush\VAPID::createVapidKeys());"
+```
+
+Keep the private key secret and stable; rotating the VAPID keys requires shopkeepers to subscribe again. Browsers require a one-time user gesture to request notification permission. Push notifications use the device's default notification sound, not the custom MP3 ringtone. On iPhone/iPad, Web Push requires iOS/iPadOS 16.4 or newer and the site added to the Home Screen. The browser and OS must allow notifications for the app.
 
 The shopkeeper store presence migration adds Admin store enable/disable permissions and a live inbox heartbeat. Customers see a shop's products only while the Admin has enabled the shop, the shopkeeper has marked it Open, and its **Get the Orders** page has sent a heartbeat within the last 45 seconds. Keep the inbox open while accepting and preparing orders; an Admin-disabled shop displays a support message to its owner.
 
