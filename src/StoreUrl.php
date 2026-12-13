@@ -12,10 +12,11 @@ function getPublicStoreUrl(string $slug, string $path = ''): string
         if (basename($scriptDirectory) === 'api') {
             $scriptDirectory = dirname($scriptDirectory);
         }
-        $basePath = rtrim($scriptDirectory, '/.');
-        $url = $scheme . '://' . $requestHost . $basePath . '/store.php?slug=' . rawurlencode($slug);
+        $basePath = str_replace('\\', '/', dirname($scriptDirectory));
+        $basePath = rtrim($basePath, '/.');
+        $url = $scheme . '://' . $requestHost . $basePath . '/' . rawurlencode($slug);
         if ($path !== '') {
-            $url .= '&path=' . rawurlencode(trim($path, '/'));
+            $url .= '/' . rawurlencode(trim($path, '/'));
         }
         return $url;
     }
@@ -27,7 +28,7 @@ function getPublicStoreUrl(string $slug, string $path = ''): string
         $appUrl = 'https://www.buddydukaan.com';
     }
 
-    $url = rtrim($appUrl, '/') . '/dukaan/' . rawurlencode($slug);
+    $url = rtrim($appUrl, '/') . '/' . rawurlencode($slug);
     if ($path !== '') {
         $url .= '/' . rawurlencode(trim($path, '/'));
     }

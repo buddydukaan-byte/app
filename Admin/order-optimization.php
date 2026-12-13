@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../src/AdminAuth.php';
 require_once __DIR__ . '/../src/OrderOptimization.php';
+require_once __DIR__ . '/../src/ShopAvailability.php';
 require_once __DIR__ . '/_layout.php';
 
 AdminAuth::startSession();
@@ -141,6 +142,7 @@ try {
              JOIN shops s ON s.id = p.shop_id
              WHERE p.is_active = TRUE
                AND s.is_active = TRUE AND s.is_online = TRUE
+               AND " . ShopAvailability::presenceSql('s') . "
              ORDER BY p.catalog_product_id,
                       LOWER(BTRIM(COALESCE(p.product_type, ''))),
                       LOWER(BTRIM(p.unit)), p.id

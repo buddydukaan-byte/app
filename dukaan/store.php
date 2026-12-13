@@ -1,8 +1,8 @@
 <?php
 require_once __DIR__ . '/../src/Auth.php';
-require_once __DIR__ . '/../src/StoreUrl.php';
 require_once __DIR__ . '/../src/ShopThemeSettings.php';
 require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
+require_once __DIR__ . '/../src/ShopAvailability.php';
 
 $auth = new Auth();
 $pdo = $auth->getDbConnection();
@@ -28,7 +28,14 @@ if (empty($slug)) {
 }
 
 // Get shop by slug
-$stmt = $pdo->prepare('SELECT * FROM shops WHERE slug = ? AND is_active = TRUE AND is_online = TRUE');
+$stmt = $pdo->prepare(
+    'SELECT s.id, s.name, s.slug, s.category, s.city, s.state,
+            s.address, s.pincode, s.latitude, s.longitude, s.phone, s.store_theme,
+            s.business_documents, s.is_active, s.is_online,
+            ' . ShopAvailability::presenceSql('s') . ' AS inbox_present
+     FROM shops AS s
+     WHERE s.slug = ?'
+);
 $stmt->execute([$slug]);
 $shop = $stmt->fetch();
 
@@ -38,27 +45,120 @@ if (!$shop) {
     exit;
 }
 
-// Get products for this shop
-$stmt = $pdo->prepare('SELECT * FROM products WHERE shop_id = ? AND is_active = TRUE ORDER BY is_featured DESC, created_at DESC');
-$stmt->execute([$shop['id']]);
-$products = $stmt->fetchAll();
-
-// Get shop owner info
-$stmt = $pdo->prepare('SELECT full_name, phone, email FROM users WHERE id = ?');
-$stmt->execute([$shop['user_id']]);
-$owner = $stmt->fetch();
-
-$cartUrl = getPublicStoreUrl($shop['slug'], 'cart');
-$storeTheme = ShopThemeSettings::isValid((string)($shop['store_theme'] ?? ''))
-    ? (string)$shop['store_theme']
+$storeActive = ShopAvailability::isAvailable($shop);
+$storeStatusMessage = ShopAvailability::statusMessage($shop);
+$storeAddressParts = array_filter(
+    [
+        trim((string)($shop['address'] ?? '')),
+        trim((string)($shop['city'] ?? '')),
+        trim((string)($shop['state'] ?? '')),
+        trim((string)($shop['pincode'] ?? '')),
+    ],
+    static fn(string $part): bool => $part !== ''
+);
+$storeMapAddress = implode(', ', $storeAddressParts);
+$storeLocationParts = array_filter(
+    [
+        trim((string)($shop['city'] ?? '')),
+        trim((string)($shop['state'] ?? '')),
+    ],
+    static fn(string $part): bool => $part !== ''
+);
+$storeLocationLabel = implode(', ', $storeLocationParts);
+$latitude = filter_var($shop['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
+$longitude = filter_var($shop['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
+$hasStoreCoordinates = $latitude !== false && $longitude !== false
+    && $latitude >= -90 && $latitude <= 90
+    && $longitude >= -180 && $longitude <= 180;
+$storeMapQuery = $hasStoreCoordinates
+    ? $latitude . ',' . $longitude
+    : $storeMapAddress;
+$storeMapUrl = $storeMapQuery !== ''
+    ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($storeMapQuery)
     : null;
+if ($storeLocationLabel === '' && $storeMapUrl !== null) {
+    $storeLocationLabel = 'Store location';
+} elseif ($storeLocationLabel === '') {
+    $storeLocationLabel = 'Location unavailable';
+}
+$storePhone = trim((string)($shop['phone'] ?? ''));
+$storePhoneDigits = preg_replace('/\D/', '', $storePhone) ?? '';
+$storePhoneLink = str_starts_with($storePhone, '+')
+    ? '+' . $storePhoneDigits
+    : $storePhoneDigits;
+
+// Get products for this shop
+$products = [];
+if ($storeActive) {
+    $stmt = $pdo->prepare(
+        'SELECT p.*,
+                COALESCE(NULLIF(BTRIM(pt.name), \'\'), NULLIF(BTRIM(p.product_type), \'\')) AS display_product_type
+         FROM products AS p
+         JOIN shops AS s ON s.id = p.shop_id
+         LEFT JOIN product_types AS pt ON pt.id = p.product_type_id
+         WHERE p.shop_id = ? AND p.is_active = TRUE
+           AND s.is_active = TRUE AND s.is_online = TRUE
+           AND ' . ShopAvailability::presenceSql('s') . '
+         ORDER BY p.is_featured DESC, p.created_at DESC'
+    );
+    $stmt->execute([$shop['id']]);
+    $products = $stmt->fetchAll();
+}
+
+$productTypes = [];
+$productTypeIndexes = [];
+$productTypeProductIndexes = [];
+foreach ($products as $product) {
+    $productType = trim((string)($product['display_product_type'] ?? ''));
+    if ($productType === '') {
+        $productType = 'Other products';
+    }
+    $typeKey = strtolower($productType);
+    if (!isset($productTypeIndexes[$typeKey])) {
+        $productTypeIndexes[$typeKey] = count($productTypes);
+        $productTypes[] = [
+            'name' => $productType,
+            'products' => [],
+            'thumbnail' => '',
+        ];
+        $productTypeProductIndexes[] = [];
+    }
+
+    $typeIndex = $productTypeIndexes[$typeKey];
+    $catalogProductId = (int)($product['catalog_product_id'] ?? 0);
+    $catalogProductKey = $catalogProductId > 0
+        ? 'catalog:' . $catalogProductId
+        : 'product:' . (int)$product['id'];
+    if (!isset($productTypeProductIndexes[$typeIndex][$catalogProductKey])) {
+        $productTypeProductIndexes[$typeIndex][$catalogProductKey] = count($productTypes[$typeIndex]['products']);
+        $productTypes[$typeIndex]['products'][] = ['variants' => []];
+    }
+    $productIndex = $productTypeProductIndexes[$typeIndex][$catalogProductKey];
+    $productTypes[$typeIndex]['products'][$productIndex]['variants'][] = $product;
+
+    if ($productTypes[$typeIndex]['thumbnail'] === '') {
+        $images = json_decode((string)($product['images'] ?? '[]'), true);
+        if (is_array($images)) {
+            foreach ($images as $image) {
+                if (is_string($image) && trim($image) !== '') {
+                    $productTypes[$typeIndex]['thumbnail'] = trim($image);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+$storeTheme = ShopThemeSettings::getOrDefault(
+    isset($shop['store_theme']) ? (string)$shop['store_theme'] : null
+);
 $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
     (string)($shop['category'] ?? ''),
     $shop['business_documents'] ?? []
 );
 ?>
 <!DOCTYPE html>
-<html lang="en"<?php if ($storeTheme !== null): ?> data-theme="<?= htmlspecialchars($storeTheme, ENT_QUOTES, 'UTF-8') ?>"<?php endif; ?>>
+<html lang="en" data-theme="<?= htmlspecialchars($storeTheme, ENT_QUOTES, 'UTF-8') ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -138,6 +238,8 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
 
         .store-logo {
             display: flex;
+            min-width: 0;
+            flex: 1 1 auto;
             align-items: center;
             gap: 12px;
             text-decoration: none;
@@ -145,70 +247,118 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         }
 
         .store-logo-mark {
-            width: 44px; height: 44px; border-radius: 12px;
+            width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px;
             background: linear-gradient(135deg, var(--primary), var(--primary-hover));
             display: flex; align-items: center; justify-content: center; color: white; font-size: 1.25rem;
         }
 
+        .store-logo-info { min-width: 0; }
+
         .store-logo-info h1 {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
             font-size: 1.25rem;
             font-weight: 700;
             color: var(--text);
             line-height: 1.2;
         }
 
-        .store-logo-info .store-tagline {
-            font-size: 0.8125rem;
-            color: var(--text-muted);
-        }
-
         .header-actions {
             display: flex;
+            flex: 0 0 auto;
             align-items: center;
             gap: 12px;
         }
 
-        .btn {
+        .store-back-link {
+            min-width: 44px;
+            height: 44px;
+            padding: 0 10px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            padding: 10px 18px;
-            border-radius: var(--radius-sm);
-            font-weight: 600;
-            font-size: 0.875rem;
+            gap: 6px;
+            border-radius: 12px;
+            color: var(--text-secondary);
             text-decoration: none;
-            border: none;
-            cursor: pointer;
-            transition: all var(--transition);
+            font-size: .82rem;
+            font-weight: 650;
+            white-space: nowrap;
+            transition: background var(--transition), color var(--transition);
         }
 
-        .btn-primary {
-            background: var(--primary);
-            color: white;
-            box-shadow: 0 1px 2px rgba(37,99,235,0.2);
-        }
+        .store-back-link:hover { color: var(--primary); background: var(--primary-light); }
+        .store-back-link svg { width: 20px; height: 20px; flex: 0 0 auto; }
 
-        .btn-primary:hover {
-            background: var(--primary-hover);
-        }
-
-        .btn-secondary {
-            background: var(--bg);
-            color: var(--text);
-            border: 1px solid var(--border);
-        }
-
-        .btn-secondary:hover {
-            background: var(--border);
-        }
-
-        .btn-icon {
-            width: 40px;
-            height: 40px;
+        .store-account-link {
+            min-width: 44px;
+            width: 44px;
+            height: 44px;
             padding: 0;
-            border-radius: var(--radius-sm);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border-radius: 50%;
+            color: var(--primary);
+            background: var(--primary-light);
+            text-decoration: none;
+            transition: background var(--transition), color var(--transition);
         }
+
+        .store-account-link:hover { color: #fff; background: var(--primary); }
+        .store-account-link svg { width: 20px; height: 20px; flex: 0 0 auto; }
+        .store-account-avatar {
+            width: 100%;
+            height: 100%;
+            display: grid;
+            place-items: center;
+            font-size: 1rem;
+            font-weight: 750;
+        }
+
+        .store-cart-link {
+            position: relative;
+            width: 44px;
+            height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 12px;
+            color: var(--primary);
+            background: var(--primary-light);
+            text-decoration: none;
+            transition: background var(--transition), color var(--transition);
+        }
+
+        .store-cart-link:hover {
+            background: var(--primary);
+            color: #fff;
+        }
+
+        .store-cart-link svg { width: 22px; height: 22px; }
+        .store-cart-link[hidden] { display: none; }
+
+        .store-cart-count {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            min-width: 20px;
+            height: 18px;
+            padding: 0 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9px;
+            color: #fff;
+            background: var(--warning);
+            font-size: 0.7rem;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .store-cart-count[hidden] { display: none; }
 
         /* Main Content */
         .main-content {
@@ -235,6 +385,12 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             display: flex;
             align-items: center;
             gap: 12px;
+        }
+
+        .store-status-copy {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
         }
 
         .status-indicator {
@@ -269,10 +425,8 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             color: var(--text-muted);
         }
 
-        .store-actions {
-            display: flex;
-            gap: 12px;
-        }
+        .meta-item a { color: inherit; text-decoration: none; }
+        .meta-item a:hover { color: var(--primary); text-decoration: underline; }
 
         .business-documents-section {
             padding: 20px;
@@ -331,80 +485,96 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         .business-document-card strong { font-size: 0.875rem; }
         .business-document-card span { color: var(--primary); font-size: 0.8125rem; }
 
-        /* Categories */
-        .categories-bar {
-            display: flex;
-            gap: 8px;
-            overflow-x: auto;
-            padding: 8px 0 16px;
-            margin-bottom: 24px;
-            scrollbar-width: none;
-        }
-
-        .categories-bar::-webkit-scrollbar {
-            display: none;
-        }
-
-        .category-btn {
-            padding: 8px 16px;
-            border-radius: 100px;
+        .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; }
+        .catalog-layout.has-types { grid-template-columns: 190px minmax(0, 1fr); }
+        .type-sidebar {
+            position: sticky;
+            top: 84px;
+            max-height: calc(100vh - 104px);
+            padding: 12px;
+            overflow-y: auto;
             border: 1px solid var(--border);
+            border-radius: 14px;
             background: var(--card);
-            color: var(--text-secondary);
-            font-size: 0.875rem;
-            font-weight: 500;
-            white-space: nowrap;
+        }
+        .type-sidebar h2 { margin: 0 0 10px; font-size: .95rem; }
+        .type-navigation { display: flex; flex-direction: column; gap: 6px; }
+        .type-link {
+            width: 100%;
+            min-width: 0;
+            padding: 7px;
+            display: grid;
+            grid-template-columns: 48px minmax(0, 1fr);
+            align-items: center;
+            gap: 9px;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            color: var(--text);
+            text-align: left;
+            background: transparent;
             cursor: pointer;
-            transition: all var(--transition);
         }
-
-        .category-btn.active,
-        .category-btn:hover {
-            background: var(--primary);
-            border-color: var(--primary);
-            color: white;
+        .type-link:hover, .type-link.active { border-color: var(--primary-light); background: var(--primary-light); }
+        .type-thumbnail {
+            position: relative;
+            width: 48px;
+            height: 48px;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            border-radius: 9px;
+            background: var(--bg);
         }
+        .type-thumbnail img { position: relative; z-index: 1; width: 86%; height: 86%; object-fit: contain; }
+        .type-thumbnail .image-placeholder { position: absolute; font-size: 1.5rem; }
+        .type-label {
+            min-width: 0;
+            display: -webkit-box;
+            overflow: hidden;
+            font-size: .8rem;
+            font-weight: 650;
+            line-height: 1.25;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+        }
+        .catalog-content { min-width: 0; }
+        .product-group { margin-top: 24px; scroll-margin-top: 86px; }
+        .product-group:first-child { margin-top: 0; }
+        .product-group h2 { margin: 0 0 12px; font-size: 1.15rem; }
 
         /* Products Grid */
-        .section-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 16px;
-        }
-
-        .section-title {
-            font-size: 1.125rem;
-            font-weight: 700;
-            color: var(--text);
-        }
-
-        .products-grid {
+        .product-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 16px;
         }
 
         .product-card {
-            background: var(--card);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
+            min-width: 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
             overflow: hidden;
-            transition: all var(--transition);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--card);
+            box-shadow: 0 3px 12px rgba(22, 50, 31, .04);
         }
 
         .product-card:hover {
             box-shadow: var(--shadow-lg);
-            border-color: transparent;
         }
 
         .product-image {
-            aspect-ratio: 1;
-            background: var(--bg);
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            width: 100%;
+            height: 180px;
+            min-height: 180px;
+            flex: 0 0 auto;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
             position: relative;
+            background: var(--bg);
         }
 
         .product-image svg {
@@ -413,12 +583,16 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             color: var(--text-muted);
         }
 
+        .image-placeholder { color: var(--text-muted); font-size: 2rem; }
+
         .product-image .product-slide {
             position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
+            top: 50%;
+            left: 50%;
+            width: 86%;
+            height: 86%;
+            transform: translate(-50%, -50%);
+            object-fit: contain;
         }
 
         .product-slider-control {
@@ -468,35 +642,43 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         }
 
         .product-info {
-            padding: 16px;
+            display: flex;
+            min-width: 0;
+            flex: 1;
+            flex-direction: column;
+            padding: 12px;
         }
 
         .product-name {
-            font-size: 0.875rem;
-            font-weight: 600;
-            color: var(--text);
-            margin-bottom: 4px;
+            width: 100%;
+            min-height: 2.6em;
+            margin: 0;
             display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
             overflow: hidden;
+            font-size: 0.95rem;
+            font-weight: 600;
+            line-height: 1.3;
+            color: var(--text);
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
         }
 
         .product-category {
-            font-size: 0.75rem;
+            margin: 5px 0 8px;
             color: var(--text-muted);
-            margin-bottom: 8px;
+            font-size: 0.77rem;
         }
 
         .product-price-row {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            gap: 7px;
+            flex-wrap: wrap;
         }
 
         .product-price {
             font-size: 1rem;
-            font-weight: 700;
+            font-weight: 800;
             color: var(--text);
         }
 
@@ -507,27 +689,123 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             margin-left: 8px;
         }
 
+        .product-packaging-fee {
+            display: block;
+            margin-top: 3px;
+            color: var(--text-muted);
+            font-size: 0.72rem;
+        }
+
+        .store-product-cart-control {
+            width: 100%;
+            margin-top: auto;
+        }
+
         .add-to-cart-btn {
             width: 100%;
-            padding: 10px;
-            background: var(--primary);
-            color: white;
-            border: none;
+            min-height: 38px;
+            padding: 8px 10px;
+            background: var(--card);
+            color: var(--primary);
+            border: 1px solid var(--primary);
             border-radius: var(--radius-sm);
-            font-weight: 600;
-            font-size: 0.8125rem;
+            font-weight: 700;
+            font-size: 0.82rem;
             cursor: pointer;
             transition: all var(--transition);
         }
 
         .add-to-cart-btn:hover {
-            background: var(--primary-hover);
+            background: var(--primary);
+            color: #fff;
         }
 
         .add-to-cart-btn:disabled {
-            background: var(--text-muted);
+            border-color: var(--border);
+            background: var(--bg);
+            color: var(--text-muted);
             cursor: not-allowed;
         }
+
+        .store-cart-status {
+            min-height: 1em;
+            margin: 5px 0 0;
+            color: var(--error);
+            font-size: 0.72rem;
+            line-height: 1.35;
+        }
+
+        .store-cart-status.is-success { color: var(--success); }
+
+        .quantity-control {
+            min-height: 38px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            overflow: hidden;
+            border: 1px solid var(--primary);
+            border-radius: var(--radius-sm);
+            color: #fff;
+            background: var(--primary);
+        }
+
+        .quantity-button {
+            width: 40px;
+            height: 36px;
+            border: 0;
+            color: #fff;
+            background: transparent;
+            font-size: 1.1rem;
+            font-weight: 750;
+            cursor: pointer;
+        }
+
+        .quantity-button:disabled { opacity: .6; cursor: wait; }
+        .quantity-value { min-width: 24px; text-align: center; font-weight: 750; }
+
+        .store-variant-dialog {
+            width: min(460px, calc(100vw - 32px));
+            max-height: calc(100vh - 32px);
+            padding: 0;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            color: var(--text);
+            background: var(--card);
+            box-shadow: 0 25px 80px rgba(15, 35, 22, .25);
+        }
+
+        .store-variant-dialog::backdrop { background: rgba(12, 24, 16, .48); backdrop-filter: blur(3px); }
+        .store-variant-dialog-content { padding: 22px; }
+        .store-variant-dialog-content h2 { margin: 0 0 6px; font-size: 1.15rem; }
+        .store-variant-dialog-content > p { margin: 0 0 14px; color: var(--text-muted); font-size: .86rem; }
+        .store-variant-options { display: grid; gap: 8px; }
+        .store-variant-option {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        .store-variant-option:has(input:checked) { border-color: var(--primary); background: var(--primary-light); }
+        .store-variant-option:has(input:disabled) { opacity: .58; cursor: not-allowed; }
+        .store-variant-option-name { min-width: 0; font-size: .86rem; font-weight: 700; }
+        .store-variant-option-price { font-size: .82rem; font-weight: 700; white-space: nowrap; }
+        .store-variant-dialog-actions { display: flex; gap: 10px; margin-top: 16px; }
+        .store-variant-dialog-actions button {
+            flex: 1;
+            min-height: 42px;
+            border: 0;
+            border-radius: 9px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .store-variant-dialog-cancel { border: 1px solid var(--border) !important; color: var(--text); background: var(--card); }
+        .store-variant-dialog-confirm { color: #fff; background: var(--primary); }
+        .store-variant-dialog-confirm:disabled { opacity: .6; cursor: not-allowed; }
 
         /* Empty State */
         .empty-state {
@@ -593,15 +871,26 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             color: var(--primary);
         }
 
+        [hidden] { display: none !important; }
+
         /* Responsive */
+        @media (max-width: 1100px) {
+            .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+        }
+
+        @media (max-width: 960px) {
+            .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        }
+
         @media (max-width: 768px) {
             .store-header {
                 padding: 12px 16px;
             }
 
-            .header-inner {
-                flex-wrap: wrap;
-            }
+            .header-inner { flex-wrap: nowrap; }
+            .header-actions { gap: 6px; }
+            .store-back-link { width: 40px; min-width: 40px; height: 40px; padding: 0; }
+            .store-back-label { display: none; }
 
             .store-logo-info h1 {
                 font-size: 1.125rem;
@@ -612,29 +901,40 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             }
 
             .store-info-bar {
-                flex-direction: column;
-                align-items: flex-start;
-                padding: 16px;
+                flex-direction: row;
+                flex-wrap: nowrap;
+                align-items: center;
+                gap: 8px;
+                padding: 10px 8px;
             }
 
             .store-meta {
-                flex-direction: column;
-                align-items: flex-start;
+                flex: 1 1 0;
+                min-width: 0;
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: 8px;
             }
 
-            .store-actions {
-                width: 100%;
-            }
+            .store-status { flex: 0 0 auto; gap: 6px; }
+            .store-status-copy { gap: 0; }
+            .store-status-copy strong { font-size: .78rem; }
+            .status-indicator { width: 8px; height: 8px; }
+            .meta-item { min-width: 0; gap: 4px; font-size: .72rem; }
+            .meta-item svg { width: 16px; height: 16px; flex: 0 0 16px; }
+            .meta-item a, .meta-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-            .store-actions .btn {
-                flex: 1;
-            }
-
-            .products-grid {
+            .product-grid {
                 grid-template-columns: repeat(2, 1fr);
                 gap: 12px;
             }
+
+            .product-image { height: 104px; min-height: 104px; }
+            .product-info { padding: 9px; }
+            .product-name { font-size: 0.84rem; }
+            .product-category { font-size: 0.7rem; }
+            .product-price { font-size: 0.88rem; }
+            .add-to-cart-btn { min-height: 34px; padding: 6px; font-size: 0.76rem; }
 
             .footer-inner {
                 flex-direction: column;
@@ -642,10 +942,47 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             }
         }
 
-        @media (max-width: 480px) {
-            .products-grid {
-                grid-template-columns: 1fr;
-            }
+        @media (max-width: 760px) {
+            .catalog-layout.has-types { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
+            .type-sidebar { top: 70px; max-height: calc(100vh - 84px); padding: 6px; border-radius: 11px; }
+            .type-sidebar h2 { margin-bottom: 6px; font-size: .76rem; text-align: center; }
+            .type-navigation { gap: 4px; }
+            .type-link { grid-template-columns: 1fr; gap: 4px; padding: 5px 3px; text-align: center; }
+            .type-thumbnail { width: 42px; height: 42px; justify-self: center; }
+            .type-label { font-size: .68rem; }
+            .product-grid { gap: 8px; }
+            .product-image { height: 104px; min-height: 104px; }
+            .product-info { padding: 8px; }
+            .product-name { font-size: .84rem; }
+            .product-category { font-size: .7rem; }
+            .product-price { font-size: .88rem; }
+            .add-to-cart-btn { min-height: 34px; padding: 6px; font-size: .76rem; }
+        }
+
+        @media (max-width: 380px) {
+            .catalog-layout.has-types { grid-template-columns: 82px minmax(0, 1fr); gap: 8px; }
+            .store-logo { gap: 8px; }
+            .store-logo-mark { width: 38px; height: 38px; flex-basis: 38px; }
+            .header-actions { gap: 4px; }
+            .store-account-link svg { width: 18px; height: 18px; }
+            .store-account-link { width: 40px; min-width: 40px; height: 40px; }
+            .store-cart-link { width: 40px; height: 40px; }
+            .store-back-link { width: 38px; min-width: 38px; height: 40px; }
+            .store-info-bar { gap: 6px; padding: 8px 6px; }
+            .store-meta { gap: 5px; }
+            .meta-item { gap: 3px; font-size: .66rem; }
+            .meta-item svg { width: 14px; height: 14px; flex-basis: 14px; }
+            .store-status { gap: 5px; }
+            .store-status-copy strong { font-size: .72rem; }
+            .type-thumbnail { width: 36px; height: 36px; }
+            .type-label { font-size: .64rem; }
+            .product-grid { gap: 7px; }
+            .product-image { height: 92px; min-height: 92px; }
+            .product-info { padding: 6px; }
+            .product-name { font-size: 0.78rem; }
+            .product-category { font-size: 0.66rem; }
+            .product-price { font-size: 0.82rem; }
+            .add-to-cart-btn { min-height: 32px; font-size: 0.72rem; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -661,7 +998,14 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
     <!-- Header -->
     <header class="store-header" role="banner">
         <div class="header-inner">
-            <a href="/dukaan.html" class="store-logo" aria-label="BuddyDukaan Home">
+            <a class="store-back-link" href="/index.php" aria-label="Back to BuddyDukaan home" title="Back to BuddyDukaan">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6"></path>
+                    <path d="M9 12h12"></path>
+                </svg>
+                <span class="store-back-label">BuddyDukaan</span>
+            </a>
+            <div class="store-logo">
                 <span class="store-logo-mark" aria-hidden="true">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 20V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 20z"></path>
@@ -670,18 +1014,24 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                     </svg>
                 </span>
                 <div class="store-logo-info">
-                    <span class="store-tagline">Powered by</span>
-                    <span>BuddyDukaan</span>
+                    <h1><?= htmlspecialchars($shop['name'], ENT_QUOTES, 'UTF-8') ?></h1>
                 </div>
-            </a>
+            </div>
 
             <div class="header-actions">
-                <a href="<?= htmlspecialchars($cartUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-icon" aria-label="Cart">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
+                <a href="/cust/sign_in.php" class="store-account-link" id="storeAccountLink" aria-label="Sign in or open your account">
+                    <svg id="storeAccountIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="8" r="4"></circle>
+                        <path d="M4 21a8 8 0 0 1 16 0"></path>
+                    </svg>
+                    <span class="store-account-avatar" id="storeAccountAvatar" aria-hidden="true" hidden></span>
                 </a>
-                <a href="https://wa.me/<?= htmlspecialchars($shop['phone']) ?>" target="_blank" class="btn btn-secondary" style="font-size: 0.8125rem;">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.52 3.48A11.78 11.78 0 0 0 12 0C5.37 0 0 5.37 0 12c0 1.78.44 3.48 1.2 4.92L0 24l6.6-1.78A11.77 11.77 0 0 0 12 24c6.63 0 12-5.37 12-12 0-.78-.07-1.54-.19-2.28a8.23 8.23 0 0 0-2.41-5.8 8.2 8.2 0 0 0-5.8-2.41C8.55 2.07 7.01 2 5.48 2.07A11.78 11.78 0 0 0 3.48 5.52 11.78 11.78 0 0 0 2.07 7.01 11.78 11.78 0 0 0 2.07 8.55 11.78 11.78 0 0 0 3.48 10.12 11.78 11.78 0 0 0 5.52 11.55c.5.07 1 .1 1.5.1 3.1 0 5.84-1.07 8.02-2.92a8.23 8.23 0 0 0 2.41-5.8 8.2 8.2 0 0 0-2.41-5.8 11.77 11.77 0 0 0-2.92-8.02z"></path></svg>
-                    WhatsApp
+                <a href="/cust/cart.php" class="store-cart-link" id="storeCartLink" hidden aria-label="Shopping cart">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+                        <path d="M3 6h18M16 10a4 4 0 0 1-8 0"></path>
+                    </svg>
+                    <span class="store-cart-count" id="storeCartCount">0</span>
                 </a>
             </div>
         </div>
@@ -691,38 +1041,31 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         <!-- Store Info Bar -->
         <div class="store-info-bar">
             <div class="store-status">
-                <span class="status-indicator <?= $shop['is_online'] ? '' : 'offline' ?>" aria-hidden="true"></span>
-                <div>
-                    <strong style="color: var(--text);"><?= $shop['is_online'] ? 'Open' : 'Closed' ?></strong>
-                    <span style="color: var(--text-muted); font-size: 0.8125rem; margin-left: 8px;"><?= $shop['is_online'] ? 'Accepting orders' : 'Not accepting orders' ?></span>
+                <span class="status-indicator <?= $storeActive ? '' : 'offline' ?>" aria-hidden="true"></span>
+                <div class="store-status-copy">
+                    <strong style="color: var(--text);"><?= $storeActive ? 'Active' : 'Inactive' ?></strong>
                 </div>
             </div>
 
             <div class="store-meta">
                 <div class="meta-item">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                    <span><?= htmlspecialchars($shop['city']) ?>, <?= htmlspecialchars($shop['state']) ?></span>
+                    <?php if ($storeMapUrl !== null): ?>
+                        <a href="<?= htmlspecialchars($storeMapUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" aria-label="View store location in Google Maps">
+                            <?= htmlspecialchars($storeLocationLabel, ENT_QUOTES, 'UTF-8') ?>
+                        </a>
+                    <?php else: ?>
+                        <span><?= htmlspecialchars($storeLocationLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php endif; ?>
                 </div>
                 <div class="meta-item">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
-                    <span><?= htmlspecialchars($shop['phone']) ?></span>
+                    <?php if ($storePhoneLink !== ''): ?>
+                        <a href="tel:<?= htmlspecialchars($storePhoneLink, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($storePhone, ENT_QUOTES, 'UTF-8') ?></a>
+                    <?php else: ?>
+                        <span>Phone unavailable</span>
+                    <?php endif; ?>
                 </div>
-                <?php if (!empty($shop['email'])): ?>
-                    <div class="meta-item">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-                        <span><?= htmlspecialchars($shop['email']) ?></span>
-                    </div>
-                <?php endif; ?>
-            </div>
-
-            <div class="store-actions">
-                <button class="btn btn-secondary btn-icon" onclick="copyStoreUrl()" aria-label="Copy store link">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                </button>
-                <a href="https://wa.me/<?= htmlspecialchars($shop['phone']) ?>" target="_blank" class="btn btn-primary">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.52 3.48A11.78 11.78 0 0 0 12 0C5.37 0 0 5.37 0 12c0 1.78.44 3.48 1.2 4.92L0 24l6.6-1.78A11.77 11.77 0 0 0 12 24c6.63 0 12-5.37 12-12 0-.78-.07-1.54-.19-2.28a8.23 8.23 0 0 0-2.41-5.8 8.2 8.2 0 0 0-5.8-2.41C8.55 2.07 7.01 2 5.48 2.07A11.78 11.78 0 0 0 3.48 5.52 11.78 11.78 0 0 0 2.07 7.01 11.78 11.78 0 0 0 2.07 8.55 11.78 11.78 0 0 0 3.48 10.12 11.78 11.78 0 0 0 5.52 11.55c.5.07 1 .1 1.5.1 3.1 0 5.84-1.07 8.02-2.92a8.23 8.23 0 0 0 2.41-5.8 8.2 8.2 0 0 0-2.41-5.8 11.77 11.77 0 0 0-2.92-8.02z"></path></svg>
-                    Order on WhatsApp
-                </a>
             </div>
         </div>
 
@@ -746,116 +1089,180 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             </section>
         <?php endif; ?>
 
-        <!-- Categories -->
-        <div class="categories-bar" role="tablist" aria-label="Product categories">
-            <button class="category-btn active" role="tab" aria-selected="true" data-category="all">All</button>
-            <?php
-            $categories = array_unique(array_column($products, 'category'));
-            foreach ($categories as $cat):
-                if (!empty($cat)):
-            ?>
-                <button class="category-btn" role="tab" aria-selected="false" data-category="<?= htmlspecialchars($cat) ?>"><?= htmlspecialchars($cat) ?></button>
-            <?php endif; endforeach; ?>
-        </div>
-
-        <!-- Products -->
-        <div class="section-header">
-            <h2 class="section-title">Products</h2>
-            <span style="color: var(--text-muted); font-size: 0.875rem;"><?= count($products) ?> items</span>
-        </div>
-
         <?php if (empty($products)): ?>
             <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 20V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 20z"></path><path d="M3 20V8"></path><path d="M21 20V8"></path></svg>
-                <h3>No products yet</h3>
-                <p>This store hasn't added any products yet</p>
+                <h3><?= $storeActive ? 'No products yet' : 'Products unavailable' ?></h3>
+                <p><?= htmlspecialchars(
+                    $storeActive ? "This store hasn't added any products yet" : $storeStatusMessage,
+                    ENT_QUOTES,
+                    'UTF-8'
+                ) ?></p>
             </div>
         <?php else: ?>
-            <div class="products-grid" id="productsGrid">
-                <?php foreach ($products as $product): ?>
-                    <?php
-                    $productImages = json_decode($product['images'] ?? '[]', true);
-                    $productImages = is_array($productImages) ? array_values(array_filter($productImages, 'is_string')) : [];
-                    ?>
-                    <article class="product-card" data-category="<?= htmlspecialchars($product['category']) ?>">
-                        <div class="product-image">
-                            <?php if (!empty($productImages)): ?>
-                                <?php foreach ($productImages as $imageIndex => $imageUrl): ?>
-                                    <img class="product-slide" src="<?= htmlspecialchars($imageUrl) ?>" alt="<?= htmlspecialchars($product['name']) ?> image <?= $imageIndex + 1 ?>" style="display: <?= $imageIndex === 0 ? 'block' : 'none' ?>;" onerror="retryDriveImage(this)">
-                                <?php endforeach; ?>
-                                <?php if (count($productImages) > 1): ?>
-                                    <button type="button" class="product-slider-control product-slider-prev" aria-label="Previous product image" onclick="changeProductSlide(this, -1)">&#8249;</button>
-                                    <button type="button" class="product-slider-control product-slider-next" aria-label="Next product image" onclick="changeProductSlide(this, 1)">&#8250;</button>
-                                    <span class="product-slider-counter" aria-live="polite">1 / <?= count($productImages) ?></span>
-                                <?php endif; ?>
-                            <?php else: ?>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
-                            <?php endif; ?>
-                            <?php if ($product['is_featured']): ?>
-                                <span class="product-badge">Featured</span>
-                            <?php endif; ?>
-                        </div>
-                        <div class="product-info">
-                            <h3 class="product-name"><?= htmlspecialchars($product['name']) ?></h3>
-                            <p class="product-category"><?= htmlspecialchars($product['category']) ?></p>
-                            <div class="product-price-row">
-                                <div>
-                                    <span class="product-price">₹<?= number_format($product['price'], 2) ?></span>
-                                    <?php if (in_array($product['packaging_charge_enabled'] ?? false, [true, 1, '1', 't', 'true'], true)
-                                        && (float)$product['packaging_charge'] > 0): ?>
-                                        <small class="product-packaging-fee">+ ₹<?= number_format((float)$product['packaging_charge'], 2) ?> packaging per unit</small>
+            <div class="catalog-layout has-types">
+                <aside class="type-sidebar" aria-label="Product types">
+                    <h2>Product types</h2>
+                    <nav class="type-navigation" aria-label="Browse this store's product types">
+                        <?php foreach ($productTypes as $typeIndex => $productType): ?>
+                            <button
+                                type="button"
+                                class="type-link<?= $typeIndex === 0 ? ' active' : '' ?>"
+                                aria-controls="store-product-type-<?= $typeIndex ?>"
+                                aria-pressed="<?= $typeIndex === 0 ? 'true' : 'false' ?>"
+                            >
+                                <span class="type-thumbnail" aria-hidden="true">
+                                    <span class="image-placeholder">▧</span>
+                                    <?php if ($productType['thumbnail'] !== ''): ?>
+                                        <img src="<?= htmlspecialchars($productType['thumbnail'], ENT_QUOTES, 'UTF-8') ?>" alt="" loading="lazy" onerror="retryDriveImage(this)">
                                     <?php endif; ?>
-                                    <?php if (!empty($product['compare_at_price']) && $product['compare_at_price'] > $product['price']): ?>
-                                        <span class="product-original-price">₹<?= number_format($product['compare_at_price'], 2) ?></span>
-                                    <?php endif; ?>
-                                </div>
-                            </div>
-                            <button class="add-to-cart-btn" data-product-id="<?= $product['id'] ?>" <?= $product['stock_quantity'] <= 0 ? 'disabled' : '' ?>>
-                                <?= $product['stock_quantity'] <= 0 ? 'Out of Stock' : 'Add to Cart' ?>
+                                </span>
+                                <span class="type-label"><?= htmlspecialchars($productType['name'], ENT_QUOTES, 'UTF-8') ?></span>
                             </button>
-                        </div>
-                    </article>
-                <?php endforeach; ?>
+                        <?php endforeach; ?>
+                    </nav>
+                </aside>
+
+                <div class="catalog-content" id="storeProductGroups">
+                    <?php foreach ($productTypes as $typeIndex => $productType): ?>
+                        <section
+                            class="product-group"
+                            id="store-product-type-<?= $typeIndex ?>"
+                            <?= $typeIndex === 0 ? '' : 'hidden' ?>
+                        >
+                            <div class="product-grid">
+                                <?php foreach ($productType['products'] as $catalogProduct): ?>
+                                    <?php
+                                    $variants = $catalogProduct['variants'];
+                                    $product = $variants[0];
+                                    $productImages = json_decode($product['images'] ?? '[]', true);
+                                    $productImages = is_array($productImages) ? array_values(array_filter($productImages, 'is_string')) : [];
+                                    $variantPrices = array_map(
+                                        static fn(array $variant): float => (float)$variant['price'],
+                                        $variants
+                                    );
+                                    $minimumPrice = min($variantPrices);
+                                    $maximumPrice = max($variantPrices);
+                                    $hasPackagingCharges = false;
+                                    $variantCartData = array_map(
+                                        static function (array $variant): array {
+                                            return [
+                                                'id' => (int)$variant['id'],
+                                                'name' => (string)$variant['name'],
+                                                'variant_name' => (string)($variant['product_type'] ?? ''),
+                                                'unit' => (string)($variant['unit'] ?? ''),
+                                                'price' => (float)$variant['price'],
+                                                'packaging_charge_enabled' => in_array(
+                                                    $variant['packaging_charge_enabled'] ?? false,
+                                                    [true, 1, '1', 't', 'true'],
+                                                    true
+                                                ),
+                                                'packaging_charge' => (float)($variant['packaging_charge'] ?? 0),
+                                                'stock_quantity' => (int)$variant['stock_quantity'],
+                                            ];
+                                        },
+                                        $variants
+                                    );
+                                    foreach ($variants as $variant) {
+                                        if (in_array($variant['packaging_charge_enabled'] ?? false, [true, 1, '1', 't', 'true'], true)
+                                            && (float)($variant['packaging_charge'] ?? 0) > 0) {
+                                            $hasPackagingCharges = true;
+                                            break;
+                                        }
+                                    }
+                                    $variantCartJson = json_encode(
+                                        $variantCartData,
+                                        JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
+                                    );
+                                    ?>
+                                    <article class="product-card store-product-card" data-product-variants="<?= htmlspecialchars($variantCartJson, ENT_QUOTES, 'UTF-8') ?>">
+                                        <div class="product-image">
+                                            <?php if (!empty($productImages)): ?>
+                                                <?php foreach ($productImages as $imageIndex => $imageUrl): ?>
+                                                    <img class="product-slide" src="<?= htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> image <?= $imageIndex + 1 ?>" style="display: <?= $imageIndex === 0 ? 'block' : 'none' ?>;" onerror="retryDriveImage(this)">
+                                                <?php endforeach; ?>
+                                                <?php if (count($productImages) > 1): ?>
+                                                    <button type="button" class="product-slider-control product-slider-prev" aria-label="Previous product image" onclick="changeProductSlide(this, -1)">&#8249;</button>
+                                                    <button type="button" class="product-slider-control product-slider-next" aria-label="Next product image" onclick="changeProductSlide(this, 1)">&#8250;</button>
+                                                    <span class="product-slider-counter" aria-live="polite">1 / <?= count($productImages) ?></span>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
+                                            <?php endif; ?>
+                                            <?php if ($product['is_featured']): ?>
+                                                <span class="product-badge">Featured</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="product-info">
+                                            <h3 class="product-name"><?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+                                            <p class="product-category">
+                                                <?= htmlspecialchars((string)$product['category'], ENT_QUOTES, 'UTF-8') ?>
+                                                <?php if (count($variants) > 1): ?>
+                                                    · <?= count($variants) ?> variants available
+                                                <?php elseif (!empty($product['unit'])): ?>
+                                                    · <?= htmlspecialchars((string)$product['unit'], ENT_QUOTES, 'UTF-8') ?>
+                                                <?php endif; ?>
+                                            </p>
+                                            <div class="product-price-row">
+                                                <div>
+                                                    <span class="product-price">
+                                                        <?php if ($minimumPrice !== $maximumPrice): ?>
+                                                            ₹<?= number_format($minimumPrice, 2) ?> – ₹<?= number_format($maximumPrice, 2) ?>
+                                                        <?php else: ?>
+                                                            ₹<?= number_format($minimumPrice, 2) ?>
+                                                        <?php endif; ?>
+                                                    </span>
+                                                    <?php if (count($variants) === 1 && $hasPackagingCharges): ?>
+                                                        <small class="product-packaging-fee">+ ₹<?= number_format((float)$product['packaging_charge'], 2) ?> packaging per unit</small>
+                                                    <?php elseif ($hasPackagingCharges): ?>
+                                                        <small class="product-packaging-fee">Packaging charges may vary by variant</small>
+                                                    <?php endif; ?>
+                                                    <?php if (count($variants) === 1 && !empty($product['compare_at_price']) && (float)$product['compare_at_price'] > (float)$product['price']): ?>
+                                                        <span class="product-original-price">₹<?= number_format((float)$product['compare_at_price'], 2) ?></span>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                            <div class="store-product-cart-control" data-store-cart-control></div>
+                                            <p class="store-cart-status" data-store-cart-status role="status" aria-live="polite"></p>
+                                        </div>
+                                    </article>
+                                <?php endforeach; ?>
+                            </div>
+                        </section>
+                    <?php endforeach; ?>
+                </div>
             </div>
         <?php endif; ?>
     </main>
+
+    <dialog id="storeVariantDialog" class="store-variant-dialog" aria-labelledby="storeVariantDialogTitle">
+        <form method="dialog" class="store-variant-dialog-content" id="storeVariantDialogForm">
+            <h2 id="storeVariantDialogTitle">Choose a variant</h2>
+            <p id="storeVariantProductName"></p>
+            <div class="store-variant-options" id="storeVariantOptions"></div>
+            <div class="store-variant-dialog-actions">
+                <button type="button" class="store-variant-dialog-cancel" id="storeVariantDialogCancel">Cancel</button>
+                <button type="submit" class="store-variant-dialog-confirm" id="storeVariantDialogConfirm">Add to cart</button>
+            </div>
+        </form>
+    </dialog>
 
     <footer class="store-footer" role="contentinfo">
         <div class="footer-inner">
             <div class="footer-brand">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 20V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 20z"></path><path d="M3 20V8"></path><path d="M21 20V8"></path></svg>
-                BuddyDukaan
+                Powered by BuddyDukaan
             </div>
             <nav class="footer-links" aria-label="Footer">
                 <a href="/dukaan.html">BuddyDukaan Home</a>
                 <a href="mailto:support@buddydukaan.com?subject=Privacy%20Policy">Privacy</a>
                 <a href="mailto:support@buddydukaan.com?subject=Terms%20of%20Service">Terms</a>
-                <a href="https://wa.me/<?= rawurlencode((string)$shop['phone']) ?>" target="_blank" rel="noopener noreferrer">Contact Store</a>
+                <a href="https://wa.me/<?= rawurlencode((string)$shop['phone']) ?>" target="_blank" rel="noopener noreferrer">Order on WhatsApp</a>
             </nav>
         </div>
     </footer>
 
     <script>
-        // Theme System
-        (function() {
-            const themes = <?= json_encode(array_keys(ShopThemeSettings::THEMES), JSON_THROW_ON_ERROR) ?>;
-            const storeTheme = <?= json_encode($storeTheme, JSON_THROW_ON_ERROR) ?>;
-            if (storeTheme) {
-                document.documentElement.setAttribute('data-theme', storeTheme);
-                return;
-            }
-            const savedTheme = sessionStorage.getItem('buddydukaan-theme');
-            let theme;
-            if (savedTheme) {
-                const availableThemes = themes.filter(t => t !== savedTheme);
-                theme = availableThemes[Math.floor(Math.random() * availableThemes.length)];
-            } else {
-                theme = themes[Math.floor(Math.random() * themes.length)];
-            }
-            document.documentElement.setAttribute('data-theme', theme);
-            sessionStorage.setItem('buddydukaan-theme', theme);
-        })();
-
         function retryDriveImage(image) {
             const source = image.dataset.driveSource || image.src;
             image.dataset.driveSource = source;
@@ -914,51 +1321,297 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             container.querySelector('.product-slider-counter').textContent = (nextIndex + 1) + ' / ' + slides.length;
         }
 
-        // Category filtering
-        const categoryBtns = document.querySelectorAll('.category-btn');
-        const productCards = document.querySelectorAll('.product-card');
+        const productTypeLinks = document.querySelectorAll('.type-link');
+        const productTypeSections = document.querySelectorAll('.product-group');
 
-        categoryBtns.forEach(btn => {
-            btn.addEventListener('click', function() {
-                const category = this.dataset.category;
-
-                categoryBtns.forEach(b => {
-                    b.classList.remove('active');
-                    b.setAttribute('aria-selected', 'false');
+        productTypeLinks.forEach(link => {
+            link.addEventListener('click', function () {
+                const selectedSectionId = this.getAttribute('aria-controls');
+                productTypeLinks.forEach(typeLink => {
+                    const active = typeLink === this;
+                    typeLink.classList.toggle('active', active);
+                    typeLink.setAttribute('aria-pressed', String(active));
                 });
-                this.classList.add('active');
-                this.setAttribute('aria-selected', 'true');
-
-                productCards.forEach(card => {
-                    if (category === 'all' || card.dataset.category === category) {
-                        card.style.display = 'block';
-                    } else {
-                        card.style.display = 'none';
-                    }
+                productTypeSections.forEach(section => {
+                    section.hidden = section.id !== selectedSectionId;
                 });
             });
         });
 
-        // Copy store URL
-        function copyStoreUrl() {
-            const url = window.location.href;
-            navigator.clipboard.writeText(url).then(() => {
-                // Show toast
-                const toast = document.createElement('div');
-                toast.textContent = 'Link copied!';
-                toast.style.cssText = 'position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: white; padding: 12px 24px; border-radius: 8px; z-index: 1000; font-weight: 500;';
-                document.body.appendChild(toast);
-                setTimeout(() => toast.remove(), 2000);
-            });
+        const storeAccountLink = document.getElementById('storeAccountLink');
+        const storeAccountIcon = document.getElementById('storeAccountIcon');
+        const storeAccountAvatar = document.getElementById('storeAccountAvatar');
+        const storeCartLink = document.getElementById('storeCartLink');
+        const storeCartCount = document.getElementById('storeCartCount');
+        const customerCatalogEndpoint = '/dukaan/api/customer-catalog.php';
+        const storeCartQuantities = new Map();
+        const storeProductGroups = [];
+        const busyStoreProducts = new Set();
+        const storeVariantDialog = document.getElementById('storeVariantDialog');
+        const storeVariantDialogForm = document.getElementById('storeVariantDialogForm');
+        const storeVariantDialogTitle = document.getElementById('storeVariantDialogTitle');
+        const storeVariantProductName = document.getElementById('storeVariantProductName');
+        const storeVariantOptions = document.getElementById('storeVariantOptions');
+        const storeVariantDialogConfirm = document.getElementById('storeVariantDialogConfirm');
+        const storeVariantDialogCancel = document.getElementById('storeVariantDialogCancel');
+        let pendingStoreVariantGroup = null;
+
+        function formatStorePrice(value) {
+            return new Intl.NumberFormat('en-IN', {
+                style: 'currency',
+                currency: 'INR',
+                maximumFractionDigits: 2
+            }).format(Number(value));
         }
 
-        // Add to cart (placeholder)
-        document.querySelectorAll('.add-to-cart-btn').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const productId = this.dataset.productId;
-                alert('Add to cart functionality coming soon! Product ID: ' + productId);
+        function renderStoreProductCartControl(group) {
+            const selectedVariant = group.selectedVariant;
+            const productId = selectedVariant ? Number(selectedVariant.id) : 0;
+            const quantity = productId ? storeCartQuantities.get(productId) || 0 : 0;
+            const busy = productId > 0 && busyStoreProducts.has(productId);
+            const allOutOfStock = group.variants.every(variant => Number(variant.stock_quantity) <= 0);
+            group.control.replaceChildren();
+
+            if (!selectedVariant || quantity === 0) {
+                const addButton = document.createElement('button');
+                addButton.type = 'button';
+                addButton.className = 'add-to-cart-btn';
+                addButton.textContent = busy
+                    ? 'Adding...'
+                    : allOutOfStock
+                        ? 'Out of Stock'
+                        : group.variants.length > 1 ? 'Choose variant' : 'ADD';
+                addButton.disabled = busy || allOutOfStock;
+                addButton.addEventListener('click', () => {
+                    if (group.variants.length > 1) {
+                        openStoreVariantDialog(group);
+                    } else {
+                        changeStoreProductQuantity(group, group.variants[0], 1);
+                    }
+                });
+                group.control.appendChild(addButton);
+                return;
+            }
+
+            const stepper = document.createElement('div');
+            stepper.className = 'quantity-control';
+
+            const decreaseButton = document.createElement('button');
+            decreaseButton.type = 'button';
+            decreaseButton.className = 'quantity-button';
+            decreaseButton.textContent = '−';
+            decreaseButton.setAttribute('aria-label', `Decrease ${selectedVariant.name} quantity`);
+            decreaseButton.disabled = busy;
+            decreaseButton.addEventListener('click', () => {
+                changeStoreProductQuantity(group, selectedVariant, quantity - 1);
             });
+
+            const value = document.createElement('span');
+            value.className = 'quantity-value';
+            value.textContent = String(quantity);
+            value.setAttribute('aria-live', 'polite');
+
+            const increaseButton = document.createElement('button');
+            increaseButton.type = 'button';
+            increaseButton.className = 'quantity-button';
+            increaseButton.textContent = '+';
+            increaseButton.setAttribute('aria-label', `Increase ${selectedVariant.name} quantity`);
+            increaseButton.disabled = busy || quantity >= Number(selectedVariant.stock_quantity);
+            increaseButton.addEventListener('click', () => {
+                changeStoreProductQuantity(group, selectedVariant, quantity + 1);
+            });
+
+            stepper.append(decreaseButton, value, increaseButton);
+            group.control.appendChild(stepper);
+        }
+
+        function openStoreVariantDialog(group) {
+            if (group.variants.length === 1) {
+                changeStoreProductQuantity(group, group.variants[0], 1);
+                return;
+            }
+
+            pendingStoreVariantGroup = group;
+            storeVariantDialogTitle.textContent = 'Choose a variant';
+            storeVariantProductName.textContent = group.variants[0].name;
+            storeVariantOptions.replaceChildren();
+            let firstAvailableOption = true;
+
+            group.variants.forEach((variant, index) => {
+                const label = document.createElement('label');
+                label.className = 'store-variant-option';
+
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'store_selected_variant';
+                radio.value = String(index);
+                radio.required = true;
+                radio.disabled = Number(variant.stock_quantity) <= 0;
+                if (!radio.disabled && firstAvailableOption) {
+                    radio.checked = true;
+                    firstAvailableOption = false;
+                }
+
+                const name = document.createElement('span');
+                name.className = 'store-variant-option-name';
+                name.textContent = variant.variant_name
+                    || variant.unit
+                    || `Variant ${index + 1}`;
+                if (radio.disabled) name.textContent += ' (Out of stock)';
+
+                const price = document.createElement('span');
+                price.className = 'store-variant-option-price';
+                price.textContent = formatStorePrice(variant.price);
+                if (variant.packaging_charge_enabled && Number(variant.packaging_charge) > 0) {
+                    price.textContent += ' + ' + formatStorePrice(variant.packaging_charge) + ' packaging/unit';
+                }
+
+                label.append(radio, name, price);
+                storeVariantOptions.appendChild(label);
+            });
+
+            storeVariantDialogConfirm.disabled = firstAvailableOption;
+            storeVariantDialog.showModal();
+        }
+
+        storeVariantDialogCancel.addEventListener('click', () => {
+            pendingStoreVariantGroup = null;
+            storeVariantDialog.close();
         });
+        storeVariantDialog.addEventListener('close', () => {
+            pendingStoreVariantGroup = null;
+        });
+        storeVariantDialogForm.addEventListener('submit', event => {
+            event.preventDefault();
+            const selected = storeVariantDialogForm.querySelector('input[name="store_selected_variant"]:checked');
+            if (!selected || !pendingStoreVariantGroup) return;
+            const group = pendingStoreVariantGroup;
+            const variant = group.variants[Number(selected.value)];
+            pendingStoreVariantGroup = null;
+            storeVariantDialog.close();
+            group.selectedVariant = variant;
+            changeStoreProductQuantity(group, variant, 1);
+        });
+
+        async function changeStoreProductQuantity(group, variant, targetQuantity) {
+            const productId = Number(variant.id);
+            if (!Number.isInteger(productId) || productId < 1 || busyStoreProducts.has(productId)) return;
+            const currentQuantity = storeCartQuantities.get(productId) || 0;
+            if (targetQuantity < 0 || targetQuantity > Number(variant.stock_quantity)) return;
+
+            group.selectedVariant = variant;
+            busyStoreProducts.add(productId);
+            group.status.textContent = '';
+            group.status.classList.remove('is-success');
+            renderStoreProductCartControl(group);
+
+            const action = targetQuantity === 0
+                ? 'remove_from_cart'
+                : currentQuantity === 0 ? 'add_to_cart' : 'update_cart';
+            const body = {
+                product_id: productId,
+                ...(action === 'remove_from_cart' ? {} : { quantity: action === 'add_to_cart' ? 1 : targetQuantity })
+            };
+
+            try {
+                const response = await fetch(customerCatalogEndpoint + '?action=' + action, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const result = await response.json();
+                if (response.status === 401) {
+                    window.location.href = '/cust/sign_in.php';
+                    return;
+                }
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Could not update your cart.');
+                }
+
+                if (targetQuantity === 0) {
+                    storeCartQuantities.delete(productId);
+                    group.selectedVariant = null;
+                } else {
+                    storeCartQuantities.set(productId, Number(result.quantity) || targetQuantity);
+                }
+                storeCartCount.textContent = String(Number(result.cart_count) || 0);
+            } catch (error) {
+                console.error('Could not update store product quantity:', error);
+                group.status.textContent = error.message || 'Could not update your cart.';
+            } finally {
+                busyStoreProducts.delete(productId);
+                renderStoreProductCartControl(group);
+            }
+        }
+
+        async function initializeStoreCart() {
+            try {
+                const authResponse = await fetch(customerCatalogEndpoint + '?action=check_auth', {
+                    headers: { 'Accept': 'application/json' }
+                });
+                const authResult = await authResponse.json();
+                if (!authResponse.ok || !authResult.success) {
+                    throw new Error(authResult.message || 'Could not check customer sign-in status.');
+                }
+                if (!authResult.authenticated) return;
+
+                const customer = authResult.customer && typeof authResult.customer === 'object'
+                    ? authResult.customer
+                    : {};
+                const customerName = typeof customer.full_name === 'string'
+                    ? customer.full_name.trim()
+                    : '';
+                storeAccountLink.href = '/cust/dashboard.php';
+                storeAccountLink.setAttribute('aria-label', 'Open your customer account');
+                storeAccountLink.title = 'Open your customer account';
+                if (customerName !== '') {
+                    storeAccountAvatar.textContent = Array.from(customerName)[0].toLocaleUpperCase();
+                    storeAccountAvatar.hidden = false;
+                    storeAccountIcon.hidden = true;
+                }
+                storeCartLink.hidden = false;
+                const cartResponse = await fetch(customerCatalogEndpoint + '?action=cart_count', {
+                    headers: { 'Accept': 'application/json' }
+                });
+                const cartResult = await cartResponse.json();
+                if (!cartResponse.ok || !cartResult.success) {
+                    throw new Error(cartResult.message || 'Could not load the customer cart.');
+                }
+                storeCartCount.textContent = String(Number(cartResult.count) || 0);
+                if (Array.isArray(cartResult.items)) {
+                    cartResult.items.forEach(function (item) {
+                        const productId = Number(item.product_id);
+                        const quantity = Number(item.quantity);
+                        if (Number.isInteger(productId) && productId > 0 && Number.isInteger(quantity) && quantity > 0) {
+                            storeCartQuantities.set(productId, quantity);
+                        }
+                    });
+                }
+                storeProductGroups.forEach(group => {
+                    const selectedVariant = group.variants.find(variant => {
+                        return (storeCartQuantities.get(Number(variant.id)) || 0) > 0;
+                    });
+                    if (selectedVariant) group.selectedVariant = selectedVariant;
+                    renderStoreProductCartControl(group);
+                });
+            } catch (error) {
+                console.error('Store cart indicator could not be initialized:', error);
+            }
+        }
+
+        document.querySelectorAll('.store-product-card').forEach(card => {
+            const variants = JSON.parse(card.dataset.productVariants);
+            const group = {
+                variants,
+                selectedVariant: variants.length === 1 ? variants[0] : null,
+                control: card.querySelector('[data-store-cart-control]'),
+                status: card.querySelector('[data-store-cart-status]')
+            };
+            storeProductGroups.push(group);
+            renderStoreProductCartControl(group);
+        });
+
+        initializeStoreCart();
     </script>
 </body>
 </html>

@@ -6,6 +6,8 @@ require_once __DIR__ . '/OrderOptimization.php';
 require_once __DIR__ . '/CartOrderQuote.php';
 require_once __DIR__ . '/StoreSelectionScorer.php';
 require_once __DIR__ . '/ShopDeliverySettings.php';
+require_once __DIR__ . '/ShopOrderPolicy.php';
+require_once __DIR__ . '/ShopAvailability.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
 
 final class CustomerOrderService
@@ -45,6 +47,11 @@ final class CustomerOrderService
         $stage = 'locking this checkout request';
         try {
             $stage = 'locking delivery policy settings';
+            $this->db->query(
+                'SELECT setting_key FROM shop_order_policy_settings
+                 ORDER BY setting_key FOR SHARE'
+            )->fetchAll(PDO::FETCH_COLUMN);
+            $shopOrderPolicy = ShopOrderPolicy::get($this->db);
             $this->db->query(
                 'SELECT setting_key FROM order_optimization_settings
                  ORDER BY setting_key FOR SHARE'
@@ -161,7 +168,8 @@ final class CustomerOrderService
                         s.name AS shop_name, s.is_active AS shop_is_active,
                         s.is_online, s.latitude, s.longitude, s.delivery_mode,
                         s.delivery_fee, s.free_delivery_above, s.min_order_amount,
-                        s.delivery_radius_km
+                        s.delivery_radius_km,
+                        ' . ShopAvailability::presenceSql('s') . ' AS shop_has_recent_presence
                  FROM products AS p
                  JOIN shops AS s ON s.id = p.shop_id
                  WHERE p.id = ?
@@ -207,6 +215,7 @@ final class CustomerOrderService
                     || !self::databaseBoolean($offer['is_active'])
                     || !self::databaseBoolean($offer['shop_is_active'])
                     || !self::databaseBoolean($offer['is_online'])
+                    || !ShopAvailability::isDatabaseTrue($offer['shop_has_recent_presence'])
                     || (int)$offer['stock_quantity'] < $quantity) {
                     throw new InvalidArgumentException('A selected store offer is no longer available in the requested quantity.');
                 }
@@ -548,8 +557,9 @@ final class CustomerOrderService
                 'INSERT INTO customer_order_shop_allocations
                     (order_id, shop_id, shop_name, pickup_order,
                      estimated_gross_profit, delivery_contribution, store_delivery_fee,
-                     customer_selected, delivery_mode)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     customer_selected, delivery_mode, shop_accept_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+                         NOW() + (? * INTERVAL \'1 minute\'))'
             );
             $selectedShopIds = [];
             foreach ($cartItems as $cartItem) {
@@ -570,6 +580,7 @@ final class CustomerOrderService
                     $selfDeliveryFeesByShop[$shopId] ?? 0.0,
                     isset($selectedShopIds[$shopId]) ? 'true' : 'false',
                     $deliveryModeByShopId[$shopId],
+                    $shopOrderPolicy['acceptance_deadline_minutes'],
                 ]);
                 $insertAllocation->closeCursor();
             }

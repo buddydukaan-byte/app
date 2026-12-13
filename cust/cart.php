@@ -4,6 +4,7 @@ require_once __DIR__ . '/../src/CustomerAuth.php';
 require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
 require_once __DIR__ . '/../src/OrderOptimization.php';
 require_once __DIR__ . '/../src/ShopDeliverySettings.php';
+require_once __DIR__ . '/../src/ShopAvailability.php';
 
 if (empty($_SESSION['cust_order_csrf'])) {
     $_SESSION['cust_order_csrf'] = bin2hex(random_bytes(32));
@@ -118,6 +119,7 @@ if ($catalogIds !== []) {
          WHERE p.catalog_product_id IN ($placeholders)
            AND p.is_active = TRUE AND p.stock_quantity > 0
            AND s.is_active = TRUE AND s.is_online = TRUE
+           AND " . ShopAvailability::presenceSql('s') . "
          ORDER BY p.id"
     );
     $offerStatement->execute($catalogIds);

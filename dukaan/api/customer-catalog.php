@@ -153,6 +153,7 @@ function googleAddressComponent(array $components, array $types): string
 
 require_once __DIR__ . '/../../src/Auth.php';
 require_once __DIR__ . '/../../src/StoreUrl.php';
+require_once __DIR__ . '/../../src/ShopAvailability.php';
 require_once __DIR__ . '/../../src/CustomerAuth.php';
 require_once __DIR__ . '/../../src/StoreSelectionCriteria.php';
 require_once __DIR__ . '/../../src/CustomerCatalogSettings.php';
@@ -322,6 +323,7 @@ try {
                    AND p.is_active = TRUE
                    AND p.stock_quantity >= ?
                    AND s.is_active = TRUE AND s.is_online = TRUE
+                   AND ' . ShopAvailability::presenceSql('s') . '
                  LIMIT 1'
             );
             $offerStatement->execute([
@@ -451,6 +453,7 @@ try {
                    AND p.is_active = TRUE
                    AND p.stock_quantity >= ?
                    AND s.is_active = TRUE AND s.is_online = TRUE
+                   AND ' . ShopAvailability::presenceSql('s') . '
                  LIMIT 1'
             );
             $stockStatement->execute([
@@ -549,6 +552,7 @@ try {
                         ))) AS distance_km
                     FROM shops
                     WHERE is_active = TRUE AND is_online = TRUE
+                      AND ' . ShopAvailability::presenceSql('shops') . '
                       AND latitude BETWEEN -90 AND 90
                       AND longitude BETWEEN -180 AND 180
                 )
@@ -837,6 +841,7 @@ try {
             FROM shops s
             WHERE s.is_active = TRUE
               AND s.is_online = TRUE
+              AND ' . ShopAvailability::presenceSql('s') . '
               AND s.latitude IS NOT NULL
               AND s.longitude IS NOT NULL
               AND s.latitude BETWEEN -90 AND 90
