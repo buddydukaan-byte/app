@@ -322,6 +322,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
     <?php if ($presenceError !== ''): ?>
         <p class="notice" role="alert"><?= orderHistoryEscape($presenceError) ?></p>
     <?php endif; ?>
+    <p class="notice" id="history-sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
 
     <section class="card">
         <form class="filter-form" method="get" action="orders_history.php">
@@ -413,13 +414,18 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         <?php endif; ?>
     </section>
 </main>
+<audio id="history-order-ringtone" src="../Ringtone/new_order.mp3" preload="auto" loop></audio>
     <script>
         (function () {
-            const presenceUrl = 'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>';
+            const presenceUrl = 'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&known_ids=';
+            const ringtone = document.getElementById('history-order-ringtone');
+            const soundHelp = document.getElementById('history-sound-help');
+            let pendingIds = null;
 
             async function refreshStorePresence() {
                 try {
-                    const response = await fetch(presenceUrl, {
+                    const knownIds = pendingIds === null ? '' : pendingIds.join(',');
+                    const response = await fetch(presenceUrl + encodeURIComponent(knownIds), {
                         headers: { 'Accept': 'application/json' },
                         cache: 'no-store'
                     });
@@ -428,11 +434,33 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
                     if (!data.success) {
                         throw new Error(data.message || 'Store presence could not be refreshed');
                     }
+                    if (!Array.isArray(data.pending_ids)) {
+                        throw new Error('Pending order status could not be refreshed');
+                    }
+                    const updatedIds = data.pending_ids.map(String);
+                    const hasNewOrder = pendingIds === null
+                        ? updatedIds.length > 0
+                        : updatedIds.some(function (id) {
+                            return !pendingIds.includes(id);
+                        });
+                    pendingIds = updatedIds;
+                    if (pendingIds.length === 0) {
+                        ringtone.pause();
+                        ringtone.currentTime = 0;
+                    } else if (hasNewOrder && ringtone.paused) {
+                        ringtone.play().then(function () {
+                            soundHelp.hidden = true;
+                        }).catch(function (error) {
+                            console.warn('Automatic order sound was blocked:', error);
+                            soundHelp.hidden = false;
+                        });
+                    }
                 } catch (error) {
                     console.error('Store presence refresh from order history failed:', error);
                 }
             }
 
+            refreshStorePresence();
             window.setInterval(refreshStorePresence, 10000);
         }());
     </script>

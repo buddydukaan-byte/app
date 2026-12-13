@@ -201,14 +201,31 @@ if (isset($_GET['poll'])) {
         );
         $statement->execute([(int)$shop['id']]);
         $pendingIds = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
-        getOrdersRespondJson(200, [
+        $knownIdsRaw = $_GET['known_ids'] ?? null;
+        $knownIds = null;
+        if (is_string($knownIdsRaw) && preg_match('/^(?:[0-9]+(?:,[0-9]+)*)?$/D', $knownIdsRaw)) {
+            $knownIds = $knownIdsRaw === '' ? [] : array_map('intval', explode(',', $knownIdsRaw));
+        }
+        $response = [
             'success' => true,
             'pending_ids' => $pendingIds,
             'shop_availability' => [
                 'active' => ShopAvailability::isAvailable($storeStatus),
                 'message' => ShopAvailability::statusMessage($storeStatus),
             ],
-        ]);
+        ];
+        if (
+            ($_GET['include_orders_html'] ?? '') === '1'
+            && $knownIds !== null
+            && $knownIds !== $pendingIds
+        ) {
+            $pollOrders = getShopOrderRows($db, (int)$shop['id']);
+            $today = (string)$db->query('SELECT CURRENT_DATE::text')->fetchColumn();
+            ob_start();
+            renderShopOrderSections($pollOrders, (string)$_SESSION['shop_orders_csrf'], (int)$shop['id'], $today);
+            $response['orders_html'] = ob_get_clean();
+        }
+        getOrdersRespondJson(200, $response);
     } catch (Throwable $exception) {
         error_log('Shop order notifications could not be refreshed: ' . $exception->getMessage());
         getOrdersRespondJson(503, [
@@ -412,6 +429,61 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
     </article>
     <?php
 }
+
+function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, string $today): void
+{
+    $pendingOrders = array_values(array_filter(
+        $orders,
+        static function (array $order): bool {
+            return $order['status'] === 'pending';
+        }
+    ));
+    $acceptedOrders = array_values(array_filter(
+        $orders,
+        static function (array $order) use ($today): bool {
+            return ($order['status'] === 'accepted' || $order['status'] === 'ready')
+                && $order['placed_on'] === $today;
+        }
+    ));
+    $needsPreparationOrders = array_values(array_filter(
+        $orders,
+        static function (array $order) use ($today): bool {
+            return $order['status'] === 'accepted'
+                && $order['placed_on'] !== $today;
+        }
+    ));
+    ?>
+    <section class="card" aria-labelledby="pending-heading">
+        <h2 id="pending-heading">Waiting for your acceptance</h2>
+        <div id="pending-orders-list">
+            <?php if ($pendingOrders === []): ?>
+                <p class="empty">You're all caught up. New orders will show here automatically.</p>
+            <?php else: ?>
+                <?php foreach ($pendingOrders as $order): ?>
+                    <?php renderShopOrder($order, $csrfToken, $shopId, true); ?>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </section>
+    <?php if ($acceptedOrders !== []): ?>
+        <section class="card" style="margin-top: 18px;" aria-labelledby="accepted-heading">
+            <h2 id="accepted-heading">Accepted orders</h2>
+            <?php foreach ($acceptedOrders as $order): ?>
+                <?php renderShopOrder($order, $csrfToken, $shopId, false); ?>
+            <?php endforeach; ?>
+        </section>
+    <?php endif; ?>
+    <?php if ($needsPreparationOrders !== []): ?>
+        <section class="card" style="margin-top: 18px;" aria-labelledby="needs-preparation-heading">
+            <h2 id="needs-preparation-heading">Needs preparation</h2>
+            <p class="muted">These earlier accepted orders are still waiting to be marked ready.</p>
+            <?php foreach ($needsPreparationOrders as $order): ?>
+                <?php renderShopOrder($order, $csrfToken, $shopId, false); ?>
+            <?php endforeach; ?>
+        </section>
+    <?php endif; ?>
+    <?php
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -559,7 +631,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
             <span class="brand-name"><?= getOrdersEscape($shop['name']) ?> · Orders</span>
         </a>
         <div class="topbar-actions">
-            <button type="button" class="notification-button" id="notification-button" aria-label="No pending orders" title="Pending orders" disabled>
+            <button type="button" class="notification-button" id="notification-button" aria-label="Enable order sounds" title="Enable or test order sounds">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                     <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
                     <path d="M10 21h4"></path>
@@ -589,7 +661,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
     </div>
 </nav>
 <main>
-    <p class="sound-help" id="sound-help" hidden>Tap the bell to enable order sounds in this browser.</p>
+    <p class="sound-help" id="sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
     <section
         class="availability-banner <?= $shopAvailable ? 'availability-active' : 'availability-inactive' ?>"
         id="shop-availability"
@@ -607,46 +679,23 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
     <?php if ($errorMessage !== ''): ?>
         <p class="notice notice-error" role="alert"><?= getOrdersEscape($errorMessage) ?></p>
     <?php endif; ?>
-    <?php if ($loadError !== ''): ?>
-        <p class="notice notice-error" role="alert"><?= getOrdersEscape($loadError) ?></p>
-    <?php else: ?>
-        <section class="card" aria-labelledby="pending-heading">
-            <h2 id="pending-heading">Waiting for your acceptance</h2>
-            <?php if ($pendingOrders === []): ?>
-                <p class="empty">You're all caught up. New orders will show here automatically.</p>
-            <?php else: ?>
-                <?php foreach ($pendingOrders as $order): ?>
-                    <?php renderShopOrder($order, $csrfToken, (int)$shop['id'], true); ?>
-                <?php endforeach; ?>
-            <?php endif; ?>
-        </section>
-        <?php if ($acceptedOrders !== []): ?>
-            <section class="card" style="margin-top: 18px;" aria-labelledby="accepted-heading">
-                <h2 id="accepted-heading">Accepted orders</h2>
-                <?php foreach ($acceptedOrders as $order): ?>
-                    <?php renderShopOrder($order, $csrfToken, (int)$shop['id'], false); ?>
-                <?php endforeach; ?>
-            </section>
+    <div id="orders-container">
+        <?php if ($loadError !== ''): ?>
+            <p class="notice notice-error" role="alert"><?= getOrdersEscape($loadError) ?></p>
+        <?php else: ?>
+            <?php renderShopOrderSections($orders, $csrfToken, (int)$shop['id'], $today); ?>
         <?php endif; ?>
-        <?php if ($needsPreparationOrders !== []): ?>
-            <section class="card" style="margin-top: 18px;" aria-labelledby="needs-preparation-heading">
-                <h2 id="needs-preparation-heading">Needs preparation</h2>
-                <p class="muted">These earlier accepted orders are still waiting to be marked ready.</p>
-                <?php foreach ($needsPreparationOrders as $order): ?>
-                    <?php renderShopOrder($order, $csrfToken, (int)$shop['id'], false); ?>
-                <?php endforeach; ?>
-            </section>
-        <?php endif; ?>
-    <?php endif; ?>
+    </div>
 </main>
 <audio id="new-order-ringtone" src="../Ringtone/new_order.mp3" preload="auto" loop></audio>
 <script>
     (function () {
-        const pendingIds = <?= $pendingIdsJson ?>.map(String);
+        let pendingIds = <?= $pendingIdsJson ?>.map(String);
         const notificationButton = document.getElementById('notification-button');
         const notificationCount = document.getElementById('notification-count');
         const soundHelp = document.getElementById('sound-help');
         const ringtone = document.getElementById('new-order-ringtone');
+        const ordersContainer = document.getElementById('orders-container');
         const shopAvailability = document.getElementById('shop-availability');
         const shopAvailabilityLabel = document.getElementById('shop-availability-label');
         const shopAvailabilityMessage = document.getElementById('shop-availability-message');
@@ -695,19 +744,19 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
         function updatePendingState(ids) {
             notificationCount.textContent = String(ids.length);
             notificationCount.hidden = ids.length === 0;
-            notificationButton.disabled = ids.length === 0;
             notificationButton.classList.toggle('is-ringing', ids.length > 0);
             notificationButton.setAttribute(
                 'aria-label',
-                ids.length === 0 ? 'No pending orders' : ids.length + ' pending order' + (ids.length === 1 ? '' : 's')
+                ids.length === 0
+                    ? 'Order sound alerts'
+                    : ids.length + ' pending order' + (ids.length === 1 ? '' : 's')
             );
             if (ids.length === 0) {
                 ringtone.pause();
                 ringtone.currentTime = 0;
-                soundHelp.hidden = true;
                 return;
             }
-            if (!soundEnabled) {
+            if (ringtone.paused) {
                 ringtone.play().then(function () {
                     soundEnabled = true;
                     soundHelp.hidden = true;
@@ -718,10 +767,17 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
         }
 
         notificationButton.addEventListener('click', function () {
-            if (pendingIds.length === 0) return;
             ringtone.play().then(function () {
                 soundEnabled = true;
                 soundHelp.hidden = true;
+                if (pendingIds.length === 0) {
+                    window.setTimeout(function () {
+                        if (pendingIds.length === 0) {
+                            ringtone.pause();
+                            ringtone.currentTime = 0;
+                        }
+                    }, 1000);
+                }
             }).catch(function () {
                 soundHelp.hidden = false;
             });
@@ -732,10 +788,13 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
         window.setInterval(updateDeadlineTimers, 1000);
         window.setInterval(async function () {
             try {
-                const response = await fetch('get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>', {
-                    headers: { 'Accept': 'application/json' },
-                    cache: 'no-store'
-                });
+                const response = await fetch(
+                    'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&include_orders_html=1&known_ids=' + encodeURIComponent(pendingIds.join(',')),
+                    {
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'no-store'
+                    }
+                );
                 if (!response.ok) throw new Error('HTTP ' + response.status);
                 const data = await response.json();
                 if (!data.success || !Array.isArray(data.pending_ids)) {
@@ -744,10 +803,16 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                 updateShopAvailability(data.shop_availability);
                 const updatedIds = data.pending_ids.map(String);
                 if (updatedIds.join(',') !== pendingIds.join(',')) {
-                    window.location.reload();
-                    return;
+                    if (typeof data.orders_html !== 'string') {
+                        window.location.reload();
+                        return;
+                    }
+                    ordersContainer.innerHTML = data.orders_html;
+                    pendingIds = updatedIds;
+                    updatePendingState(updatedIds);
+                } else {
+                    updatePendingState(updatedIds);
                 }
-                updatePendingState(updatedIds);
             } catch (error) {
                 console.error('Live shop order refresh failed:', error);
                 updateShopAvailability(null);
