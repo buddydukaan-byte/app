@@ -2,6 +2,8 @@
 
 final class ShopThemeSettings
 {
+    public const DEFAULT_THEME = 'ocean';
+
     public const THEMES = [
         'ocean' => 'Ocean',
         'sunset' => 'Sunset',
@@ -27,6 +29,11 @@ final class ShopThemeSettings
     public static function isValid(string $theme): bool
     {
         return isset(self::THEMES[$theme]);
+    }
+
+    public static function getOrDefault(?string $theme): string
+    {
+        return $theme !== null && self::isValid($theme) ? $theme : self::DEFAULT_THEME;
     }
 
     public static function ensureSchema(PDO $pdo): void

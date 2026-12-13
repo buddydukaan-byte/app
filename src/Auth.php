@@ -11,6 +11,12 @@ use PHPMailer\PHPMailer\Exception;
 
 class Auth
 {
+    private const SHOP_SELECT_COLUMNS = 'id, user_id, name, slug, category, description, address,
+        city, state, pincode, latitude, longitude, phone, email, gst_number, logo_url, banner_url,
+        store_theme, business_documents, is_active, is_online, delivery_radius_km,
+        min_order_amount, delivery_fee, free_delivery_above, delivery_mode,
+        opening_time, closing_time, working_days, created_at, updated_at';
+
     private PDO $db;
     private PHPMailer $mailer;
 
@@ -340,7 +346,12 @@ class Auth
                  */
                 public function getShopsByUserId(int $userId): array
                 {
-                    $stmt = $this->db->prepare('SELECT * FROM shops WHERE user_id = ? AND is_active = TRUE ORDER BY created_at DESC');
+                    $stmt = $this->db->prepare(
+                        'SELECT ' . self::SHOP_SELECT_COLUMNS . '
+                         FROM shops
+                         WHERE user_id = ? AND is_active = TRUE
+                         ORDER BY created_at DESC'
+                    );
                     $stmt->execute([$userId]);
                     return $stmt->fetchAll();
                 }
@@ -350,7 +361,13 @@ class Auth
          */
         public function getShopByUserId(int $userId): ?array
         {
-                    $stmt = $this->db->prepare('SELECT * FROM shops WHERE user_id = ? AND is_active = TRUE ORDER BY created_at ASC LIMIT 1');
+                    $stmt = $this->db->prepare(
+                        'SELECT ' . self::SHOP_SELECT_COLUMNS . '
+                         FROM shops
+                         WHERE user_id = ? AND is_active = TRUE
+                         ORDER BY created_at ASC
+                         LIMIT 1'
+                    );
             $stmt->execute([$userId]);
             return $stmt->fetch() ?: null;
         }
@@ -358,9 +375,15 @@ class Auth
         /**
                  * Get shop by ID
                  */
-                public function getShopById(int $shopId, int $userId): ?array
+                public function getShopById(int $shopId, int $userId, bool $includeInactive = false): ?array
                 {
-                    $stmt = $this->db->prepare('SELECT * FROM shops WHERE id = ? AND user_id = ? AND is_active = TRUE');
+                    $sql = 'SELECT ' . self::SHOP_SELECT_COLUMNS . '
+                            FROM shops
+                            WHERE id = ? AND user_id = ?';
+                    if (!$includeInactive) {
+                        $sql .= ' AND is_active = TRUE';
+                    }
+                    $stmt = $this->db->prepare($sql);
                     $stmt->execute([$shopId, $userId]);
                     return $stmt->fetch() ?: null;
                 }
@@ -370,7 +393,11 @@ class Auth
          */
         public function getShopBySlug(string $slug): ?array
         {
-            $stmt = $this->db->prepare('SELECT * FROM shops WHERE slug = ? AND is_active = TRUE');
+            $stmt = $this->db->prepare(
+                'SELECT ' . self::SHOP_SELECT_COLUMNS . '
+                 FROM shops
+                 WHERE slug = ? AND is_active = TRUE'
+            );
             $stmt->execute([$slug]);
             return $stmt->fetch() ?: null;
         }

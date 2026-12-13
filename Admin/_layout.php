@@ -70,6 +70,8 @@ function adminLayoutStart(AdminAuth $auth, string $title): void
             <?php endif; ?>
             <?php if ($user && $auth->hasPermission('admin.checkout_pricing.view')): ?><a href="store-selection.php">Store selection criteria</a><?php endif; ?>
             <?php if ($user && $auth->hasPermission('admin.checkout_pricing.view')): ?><a href="order-optimization.php">Order Optimization Engine</a><?php endif; ?>
+            <?php if ($user && $auth->hasPermission('admin.shop_order_policy.view')): ?><a href="shop-order-policy.php">Shop order policy</a><?php endif; ?>
+            <?php if ($user && $auth->hasPermission('admin.store_management.view')): ?><a href="store-management.php">Store management</a><?php endif; ?>
             <?php if ($user && $auth->hasPermission('admin.customer_catalog.view')): ?><a href="customer-catalog-settings.php">Customer product radius</a><?php endif; ?>
             <?php if ($user && $auth->hasPermission('admin.delivery_persons.view')): ?><a href="delivery-persons.php">Delivery applications</a><?php endif; ?>
             <?php if ($user): ?>

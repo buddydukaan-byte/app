@@ -29,7 +29,7 @@ if (isset($_GET['switch_store']) && is_numeric($_GET['switch_store'])) {
         $_SESSION['shop_gst'] = $shop['gst_number'];
         $_SESSION['shop_category'] = $shop['category'];
         $_SESSION['shop_slug'] = $shop['slug'];
-        header('Location: Dashboard.php?tab=store');
+        header('Location: Dashboard.php?tab=dashboard');
         exit;
     }
 }
@@ -74,7 +74,7 @@ $allShops = $auth->getShopsByUserId($_SESSION['user_id']);
 $currentShopId = isset($_SESSION['current_shop_id']) ? (int)$_SESSION['current_shop_id'] : null;
 $shopData = null;
 if ($currentShopId !== null && $currentShopId > 0) {
-    $shopData = $auth->getShopById($currentShopId, $_SESSION['user_id']);
+    $shopData = $auth->getShopById($currentShopId, (int)$_SESSION['user_id'], true);
 }
 if (!$shopData && !empty($allShops)) {
     $shopData = $allShops[0];
@@ -95,15 +95,19 @@ $shopState = $shopData['state'] ?? $_SESSION['shop_state'] ?? '';
 $shopPincode = $shopData['pincode'] ?? $_SESSION['shop_pincode'] ?? '';
 $shopGst = $shopData['gst_number'] ?? $_SESSION['shop_gst'] ?? '';
 $shopLogoUrl = $shopData['logo_url'] ?? '';
-$shopTheme = ShopThemeSettings::isValid((string)($shopData['store_theme'] ?? ''))
-    ? (string)$shopData['store_theme']
-    : 'ocean';
+$shopTheme = ShopThemeSettings::getOrDefault(
+    isset($shopData['store_theme']) ? (string)$shopData['store_theme'] : null
+);
 $shopBusinessDocuments = ShopBusinessDocuments::decode($shopData['business_documents'] ?? []);
 $shopCategory = $shopData['category'] ?? $_SESSION['shop_category'] ?? '';
 $shopEstablishedYear = $shopData['established_year'] ?? $_SESSION['shop_established_year'] ?? '';
 $shopSlug = $shopData['slug'] ?? $_SESSION['shop_slug'] ?? '';
 $storeIsOnline = in_array($shopData['is_online'] ?? false, [true, 1, '1', 't', 'true'], true);
 $storePublicUrl = $shopData && $shopSlug ? getPublicStoreUrl($shopSlug) : '';
+if (empty($_SESSION['store_slug_csrf_token'])) {
+    $_SESSION['store_slug_csrf_token'] = bin2hex(random_bytes(32));
+}
+$storeSlugCsrfToken = (string)$_SESSION['store_slug_csrf_token'];
 $deliveryMode = ($shopData['delivery_mode'] ?? 'buddydukaan') === 'self_delivery'
     ? 'self_delivery'
     : 'buddydukaan';
@@ -410,8 +414,24 @@ $googleMapsApiKeyJson = json_encode(
             overflow-y: auto;
         }
         .page-header { margin-bottom: 32px; }
+        .page-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+        .page-heading-copy { min-width: 0; }
         .page-title { font-size: 28px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
         .page-subtitle { font-size: 15px; color: var(--text-muted); }
+        .orders-cta {
+            display: inline-flex; align-items: center; gap: 9px; flex-shrink: 0;
+            padding: 12px 18px; border: 1px solid #15803d; border-radius: 999px;
+            background: linear-gradient(135deg, #22c55e, #15803d); color: #fff;
+            font-size: 15px; font-weight: 750; text-decoration: none;
+            box-shadow: 0 0 0 4px rgba(34, 197, 94, .13), 0 8px 20px rgba(21, 128, 61, .24);
+            transition: transform .18s ease, box-shadow .18s ease;
+        }
+        .orders-cta:hover { transform: translateY(-2px); box-shadow: 0 0 0 6px rgba(34, 197, 94, .18), 0 10px 24px rgba(21, 128, 61, .3); }
+        .orders-cta-dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(255,255,255,.2); }
+        @media (max-width: 640px) {
+            .page-heading-row { align-items: flex-start; flex-direction: column; }
+            .orders-cta { padding: 10px 15px; }
+        }
 
         /* Tab content panels */
         .tab-panel { display: none; }
@@ -474,6 +494,31 @@ $googleMapsApiKeyJson = json_encode(
             cursor: pointer; text-decoration: none; transition: var(--transition);
         }
         .btn-primary:hover { background: var(--primary-hover); }
+        .btn-primary:disabled { opacity: .55; cursor: not-allowed; }
+        .store-url-editor { width: min(100%, 560px); margin-top: 20px; }
+        .store-url-editor label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+        .store-url-input-wrap {
+            display: flex; align-items: stretch; min-width: 0;
+            border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden;
+            background: var(--card);
+        }
+        .store-url-prefix {
+            display: flex; align-items: center; padding: 0 10px;
+            color: var(--text-muted); background: var(--bg); font-size: 13px; white-space: nowrap;
+            border-right: 1px solid var(--border);
+        }
+        .store-url-input-wrap input {
+            width: 100%; min-width: 0; padding: 11px 12px; border: 0;
+            color: var(--text); background: transparent; font: inherit; outline: none;
+        }
+        .store-url-input-wrap:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
+        .store-url-status { min-height: 20px; margin: 6px 0 10px; font-size: 13px; color: var(--text-muted); }
+        .store-url-status[data-state="available"] { color: var(--success); }
+        .store-url-status[data-state="unavailable"],
+        .store-url-status[data-state="error"] { color: var(--error); }
+        @media (max-width: 480px) {
+            .store-url-prefix { padding: 0 7px; font-size: 11px; }
+        }
 
         .placeholder {
             padding: 48px 24px; text-align: center; color: var(--text-muted);
@@ -791,8 +836,18 @@ $googleMapsApiKeyJson = json_encode(
 
         <main class="main-content" id="main">
             <header class="page-header">
-                <h1 class="page-title"><?php echo htmlspecialchars($tabLabels[$activeTab]); ?></h1>
-                <p class="page-subtitle">Welcome back, <?php echo htmlspecialchars($_SESSION['user_name'] ?? 'there'); ?>.</p>
+                <div class="page-heading-row">
+                    <div class="page-heading-copy">
+                        <h1 class="page-title"><?php echo htmlspecialchars($tabLabels[$activeTab]); ?></h1>
+                        <p class="page-subtitle">Welcome back, <?php echo htmlspecialchars($_SESSION['user_name'] ?? 'there'); ?>.</p>
+                    </div>
+                    <?php if ($activeTab === 'dashboard' && $currentShopId !== null): ?>
+                        <a class="orders-cta" href="get_orders.php?shop_id=<?= (int)$currentShopId ?>">
+                            <span class="orders-cta-dot" aria-hidden="true"></span>
+                            Get the Orders
+                        </a>
+                    <?php endif; ?>
+                </div>
             </header>
 
             <?php if ($activeTab === 'dashboard'): ?>
@@ -821,19 +876,50 @@ $googleMapsApiKeyJson = json_encode(
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;">
                             <div>
                                 <h3 class="card-title">Public Store Page</h3>
-                                <?php if ($shopData && $shopSlug): ?>
-                                    <p style="font-size:14px;color:var(--text-muted);margin-bottom:8px;">
-                                        Share this link with customers:
-                                    </p>
-                                    <a id="public-store-url" href="<?php echo htmlspecialchars($storePublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer">
-                                        <?php echo htmlspecialchars($storePublicUrl, ENT_QUOTES, 'UTF-8'); ?>
-                                    </a>
-                                    <p style="margin-top:12px;">
-                                        Page status:
-                                        <span id="public-store-status" class="badge <?php echo $storeIsOnline ? 'badge-active' : 'badge-inactive'; ?>">
-                                            <?php echo $storeIsOnline ? 'Active' : 'Deactivated'; ?>
-                                        </span>
-                                    </p>
+                                <?php if ($shopData): ?>
+                                    <?php if ($shopSlug): ?>
+                                        <p style="font-size:14px;color:var(--text-muted);margin-bottom:8px;">
+                                            Share this link with customers:
+                                        </p>
+                                        <a id="public-store-url" href="<?php echo htmlspecialchars($storePublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer">
+                                            <?php echo htmlspecialchars($storePublicUrl, ENT_QUOTES, 'UTF-8'); ?>
+                                        </a>
+                                        <p style="margin-top:12px;">
+                                            Page status:
+                                            <span id="public-store-status" class="badge <?php echo $storeIsOnline ? 'badge-active' : 'badge-inactive'; ?>">
+                                                <?php echo $storeIsOnline ? 'Active' : 'Deactivated'; ?>
+                                            </span>
+                                        </p>
+                                    <?php endif; ?>
+                                    <div class="store-url-editor" id="store-url-editor">
+                                        <label for="store-url-slug">Choose your store URL</label>
+                                        <div class="store-url-input-wrap">
+                                            <span class="store-url-prefix">www.buddydukaan.com/</span>
+                                            <input
+                                                id="store-url-slug"
+                                                type="text"
+                                                value="<?php echo htmlspecialchars((string)$shopSlug, ENT_QUOTES, 'UTF-8'); ?>"
+                                                placeholder="store-name"
+                                                minlength="4"
+                                                maxlength="80"
+                                                autocomplete="off"
+                                                autocapitalize="off"
+                                                spellcheck="false"
+                                                aria-describedby="store-url-help store-url-status"
+                                            >
+                                        </div>
+                                        <p class="form-hint" id="store-url-help">Use at least 4 lowercase letters, numbers, and hyphens. We’ll check availability as you type. Changing this URL may break links you’ve already shared.</p>
+                                        <p class="store-url-status" id="store-url-status" role="status" aria-live="polite">Enter a URL name to check availability.</p>
+                                        <button
+                                            type="button"
+                                            class="btn-primary"
+                                            id="save-store-url"
+                                            data-shop-id="<?php echo (int)$shopData['id']; ?>"
+                                            data-csrf-token="<?php echo htmlspecialchars($storeSlugCsrfToken, ENT_QUOTES, 'UTF-8'); ?>"
+                                            disabled>
+                                            Save URL
+                                        </button>
+                                    </div>
                                 <?php else: ?>
                                     <p style="font-size:14px;color:var(--text-muted);">
                                         Create a store in the Store tab to get its public page link.
@@ -3945,6 +4031,132 @@ $googleMapsApiKeyJson = json_encode(
                                                                                             } finally {
                                                                                                 button.disabled = false;
                                                                                             }
+                                                                                        }
+
+                                                                                        const storeUrlInput = document.getElementById('store-url-slug');
+                                                                                        const storeUrlStatus = document.getElementById('store-url-status');
+                                                                                        const saveStoreUrlButton = document.getElementById('save-store-url');
+                                                                                        if (storeUrlInput && storeUrlStatus && saveStoreUrlButton) {
+                                                                                            let currentStoreSlug = storeUrlInput.value.trim().toLowerCase();
+                                                                                            let checkedStoreSlug = '';
+                                                                                            let storeSlugAvailable = false;
+                                                                                            let checkSequence = 0;
+                                                                                            let checkTimer;
+
+                                                                                            const setStoreUrlStatus = (message, state) => {
+                                                                                                storeUrlStatus.textContent = message;
+                                                                                                storeUrlStatus.dataset.state = state;
+                                                                                            };
+
+                                                                                            const checkStoreUrlAvailability = async () => {
+                                                                                                const slug = storeUrlInput.value.trim().toLowerCase();
+                                                                                                const sequence = ++checkSequence;
+                                                                                                checkedStoreSlug = '';
+                                                                                                storeSlugAvailable = false;
+                                                                                                saveStoreUrlButton.disabled = true;
+
+                                                                                                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length < 4 || slug.length > 80) {
+                                                                                                    setStoreUrlStatus('Use at least 4 lowercase letters, numbers, and single hyphens between words.', 'unavailable');
+                                                                                                    return;
+                                                                                                }
+
+                                                                                                setStoreUrlStatus('Checking availability…', 'checking');
+                                                                                                try {
+                                                                                                    const params = new URLSearchParams({
+                                                                                                        shop_id: saveStoreUrlButton.dataset.shopId,
+                                                                                                        slug: slug
+                                                                                                    });
+                                                                                                    const response = await fetch('api/check-store-slug.php?' + params.toString(), {
+                                                                                                        headers: { 'Accept': 'application/json' },
+                                                                                                        cache: 'no-store'
+                                                                                                    });
+                                                                                                    const result = await response.json();
+                                                                                                    if (sequence !== checkSequence) return;
+                                                                                                    if (!response.ok || !result.success) {
+                                                                                                        throw new Error(result.message || 'Could not check this store URL.');
+                                                                                                    }
+
+                                                                                                    checkedStoreSlug = slug;
+                                                                                                    storeSlugAvailable = result.available === true;
+                                                                                                    if (storeSlugAvailable) {
+                                                                                                        const isCurrent = result.is_current === true;
+                                                                                                        setStoreUrlStatus(
+                                                                                                            isCurrent ? 'This is your current store URL.' : 'This URL name is available.',
+                                                                                                            'available'
+                                                                                                        );
+                                                                                                        saveStoreUrlButton.disabled = isCurrent;
+                                                                                                    } else {
+                                                                                                        setStoreUrlStatus(result.message || 'This URL name is already in use.', 'unavailable');
+                                                                                                    }
+                                                                                                } catch (error) {
+                                                                                                    if (sequence !== checkSequence) return;
+                                                                                                    setStoreUrlStatus(error.message || 'Could not check this store URL.', 'error');
+                                                                                                }
+                                                                                            };
+
+                                                                                            storeUrlInput.addEventListener('input', () => {
+                                                                                                storeUrlInput.value = storeUrlInput.value.toLowerCase();
+                                                                                                checkSequence++;
+                                                                                                checkedStoreSlug = '';
+                                                                                                storeSlugAvailable = false;
+                                                                                                saveStoreUrlButton.disabled = true;
+                                                                                                clearTimeout(checkTimer);
+                                                                                                checkTimer = setTimeout(checkStoreUrlAvailability, 300);
+                                                                                            });
+                                                                                            storeUrlInput.addEventListener('blur', () => {
+                                                                                                storeUrlInput.value = storeUrlInput.value.trim().toLowerCase();
+                                                                                                clearTimeout(checkTimer);
+                                                                                                checkStoreUrlAvailability();
+                                                                                            });
+
+                                                                                            saveStoreUrlButton.addEventListener('click', async () => {
+                                                                                                const slug = storeUrlInput.value.trim().toLowerCase();
+                                                                                                if (!storeSlugAvailable || checkedStoreSlug !== slug) return;
+
+                                                                                                saveStoreUrlButton.disabled = true;
+                                                                                                setStoreUrlStatus('Saving your store URL…', 'checking');
+                                                                                                const formData = new FormData();
+                                                                                                formData.append('shop_id', saveStoreUrlButton.dataset.shopId);
+                                                                                                formData.append('slug', slug);
+                                                                                                formData.append('csrf_token', saveStoreUrlButton.dataset.csrfToken);
+                                                                                                try {
+                                                                                                    const response = await fetch('api/save-store-slug.php', {
+                                                                                                        method: 'POST',
+                                                                                                        headers: { 'Accept': 'application/json' },
+                                                                                                        body: formData
+                                                                                                    });
+                                                                                                    const result = await response.json();
+                                                                                                    if (!response.ok || !result.success) {
+                                                                                                        const saveError = new Error(result.message || 'Could not save your store URL.');
+                                                                                                        saveError.status = response.status;
+                                                                                                        throw saveError;
+                                                                                                    }
+
+                                                                                                    currentStoreSlug = result.slug;
+                                                                                                    storeUrlInput.value = result.slug;
+                                                                                                    checkedStoreSlug = result.slug;
+                                                                                                    storeSlugAvailable = true;
+                                                                                                    const publicStoreUrl = document.getElementById('public-store-url');
+                                                                                                    if (publicStoreUrl) {
+                                                                                                        publicStoreUrl.href = result.url;
+                                                                                                        publicStoreUrl.textContent = result.url;
+                                                                                                    }
+                                                                                                    setStoreUrlStatus('Store URL saved and ready to share.', 'available');
+                                                                                                    saveStoreUrlButton.disabled = true;
+                                                                                                    showToast('Store URL updated successfully.', 'success');
+                                                                                                } catch (error) {
+                                                                                                    setStoreUrlStatus(error.message || 'Could not save your store URL.', 'error');
+                                                                                                    if (error.status === 409) {
+                                                                                                        storeSlugAvailable = false;
+                                                                                                        checkedStoreSlug = '';
+                                                                                                        checkStoreUrlAvailability();
+                                                                                                    }
+                                                                                                    saveStoreUrlButton.disabled = !storeSlugAvailable || checkedStoreSlug !== slug || slug === currentStoreSlug;
+                                                                                                    showToast(error.message || 'Could not save your store URL.', 'error');
+                                                                                                }
+                                                                                            });
+
+                                                                                            checkStoreUrlAvailability();
                                                                                         }
                                 </script>
 </body>

@@ -4,6 +4,7 @@ require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/OrderDeliveryPolicy.php';
 require_once __DIR__ . '/StoreSelectionCriteria.php';
 require_once __DIR__ . '/StoreSelectionScorer.php';
+require_once __DIR__ . '/ShopAvailability.php';
 
 final class OrderOptimization
 {
@@ -281,6 +282,7 @@ final class OrderOptimization
                    AND p.variant_attributes = CAST(? AS JSONB)
                    AND p.is_active = TRUE AND p.stock_quantity >= ?
                    AND s.is_active = TRUE AND s.is_online = TRUE
+                   AND ' . ShopAvailability::presenceSql('s') . '
                    AND s.latitude IS NOT NULL AND s.longitude IS NOT NULL
                  ORDER BY p.id'
             );

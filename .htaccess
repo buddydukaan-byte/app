@@ -4,7 +4,12 @@ DirectoryIndex index.php dukaan.html
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^([a-zA-Z0-9\-]+)/?$ /dukaan/$1 [R=301,L]
+RewriteCond %{REQUEST_URI} !^/dukaan/
+RewriteRule ^([a-zA-Z0-9\-]+)/(.+)$ /dukaan/$1/$2 [L]
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([a-zA-Z0-9\-]+)/?$ /dukaan/store.php?slug=$1 [L,QSA]
 
 # Keep non-app 404s on the public-facing error page.
 ErrorDocument 404 /dukaan/404.php
