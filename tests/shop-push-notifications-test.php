@@ -2,6 +2,47 @@
 
 require_once __DIR__ . '/../src/ShopPushNotifications.php';
 
+$environmentNames = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'];
+$originalEnvironment = [];
+$originalPhpEnvironment = [];
+$originalServerEnvironment = [];
+foreach ($environmentNames as $name) {
+    $originalEnvironment[$name] = getenv($name);
+    $originalPhpEnvironment[$name] = $_ENV[$name] ?? null;
+    $originalServerEnvironment[$name] = $_SERVER[$name] ?? null;
+    unset($_ENV[$name], $_SERVER[$name]);
+    putenv($name);
+}
+$_ENV['VAPID_PUBLIC_KEY'] = str_repeat('A', 87);
+$_ENV['VAPID_PRIVATE_KEY'] = str_repeat('A', 43);
+$_ENV['VAPID_SUBJECT'] = 'mailto:push-test@example.com';
+if (!ShopPushNotifications::isConfigured()) {
+    throw new RuntimeException('Expected valid VAPID settings in the PHP environment.');
+}
+
+unset($_ENV['VAPID_PUBLIC_KEY'], $_ENV['VAPID_PRIVATE_KEY'], $_ENV['VAPID_SUBJECT']);
+putenv('VAPID_PUBLIC_KEY=' . str_repeat('B', 87));
+putenv('VAPID_PRIVATE_KEY=' . str_repeat('B', 43));
+putenv('VAPID_SUBJECT=mailto:push-test@example.com');
+if (!ShopPushNotifications::isConfigured()) {
+    throw new RuntimeException('Expected valid VAPID settings from the process environment.');
+}
+
+foreach ($environmentNames as $name) {
+    unset($_ENV[$name], $_SERVER[$name]);
+    if ($originalPhpEnvironment[$name] !== null) {
+        $_ENV[$name] = $originalPhpEnvironment[$name];
+    }
+    if ($originalServerEnvironment[$name] !== null) {
+        $_SERVER[$name] = $originalServerEnvironment[$name];
+    }
+    if ($originalEnvironment[$name] === false) {
+        putenv($name);
+    } else {
+        putenv($name . '=' . $originalEnvironment[$name]);
+    }
+}
+
 Minishlink\WebPush\VAPID::validate([
     'subject' => 'mailto:push-test@example.com',
     'publicKey' => str_repeat('A', 87),

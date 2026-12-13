@@ -16,18 +16,29 @@ final class ShopPushNotifications
 
     public static function publicKey(): string
     {
-        return trim((string)($_ENV['VAPID_PUBLIC_KEY'] ?? ''));
+        return self::environmentValue('VAPID_PUBLIC_KEY');
     }
 
     public static function isConfigured(): bool
     {
         $publicKey = self::publicKey();
-        $privateKey = trim((string)($_ENV['VAPID_PRIVATE_KEY'] ?? ''));
-        $subject = trim((string)($_ENV['VAPID_SUBJECT'] ?? ''));
+        $privateKey = self::environmentValue('VAPID_PRIVATE_KEY');
+        $subject = self::environmentValue('VAPID_SUBJECT');
 
         return preg_match('/\A[A-Za-z0-9_-]{87}\z/', $publicKey) === 1
             && preg_match('/\A[A-Za-z0-9_-]{43}\z/', $privateKey) === 1
             && preg_match('/\A(?:mailto:[^\s]+|https:\/\/[^\s]+)\z/i', $subject) === 1;
+    }
+
+    private static function environmentValue(string $name): string
+    {
+        foreach ([$_ENV[$name] ?? null, $_SERVER[$name] ?? null, getenv($name)] as $value) {
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return '';
     }
 
     public static function supportsEndpoint(string $endpoint): bool
@@ -78,9 +89,9 @@ final class ShopPushNotifications
         $webPush = null;
         $webPushAuth = [
             'VAPID' => [
-                'subject' => trim((string)($_ENV['VAPID_SUBJECT'] ?? '')),
+                'subject' => self::environmentValue('VAPID_SUBJECT'),
                 'publicKey' => self::publicKey(),
-                'privateKey' => trim((string)($_ENV['VAPID_PRIVATE_KEY'] ?? '')),
+                'privateKey' => self::environmentValue('VAPID_PRIVATE_KEY'),
             ],
         ];
 
