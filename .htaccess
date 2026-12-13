@@ -1,6 +1,7 @@
 # BuddyDukaan URL Rewriting
 RewriteEngine On
 DirectoryIndex index.php dukaan.html
+AddType application/manifest+json .webmanifest
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

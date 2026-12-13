@@ -8,6 +8,7 @@ require_once __DIR__ . '/StoreSelectionScorer.php';
 require_once __DIR__ . '/ShopDeliverySettings.php';
 require_once __DIR__ . '/ShopOrderPolicy.php';
 require_once __DIR__ . '/ShopAvailability.php';
+require_once __DIR__ . '/ShopPushNotifications.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
 
 final class CustomerOrderService
@@ -611,6 +612,11 @@ final class CustomerOrderService
 
             $stage = 'committing the order';
             $this->db->commit();
+            try {
+                ShopPushNotifications::sendOrderNotifications($this->db, $orderReference);
+            } catch (Throwable $notificationException) {
+                error_log('Shop push notification dispatch failed after order commit: ' . $notificationException->getMessage());
+            }
             return $orderReference;
         } catch (Throwable $exception) {
             error_log('Customer order failed at stage "' . $stage . '": ' . $exception->getMessage());

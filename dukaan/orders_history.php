@@ -9,6 +9,7 @@ if (empty($_SESSION['user_id'])) {
 
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopAvailability.php';
+require_once __DIR__ . '/../src/ShopPushNotifications.php';
 
 function orderHistoryEscape($value): string
 {
@@ -69,6 +70,12 @@ if (!$shop) {
     http_response_code(404);
     exit('Store not found.');
 }
+if (empty($_SESSION['shop_push_csrf'])) {
+    $_SESSION['shop_push_csrf'] = bin2hex(random_bytes(32));
+}
+$pushVapidPublicKey = ShopPushNotifications::isConfigured()
+    ? ShopPushNotifications::publicKey()
+    : '';
 
 $presenceError = '';
 try {
@@ -191,6 +198,9 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#17613a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="../site.webmanifest">
     <title>Orders History | BuddyDukaan</title>
     <style>
         :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f5f8f5; }
@@ -246,6 +256,11 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         .item-price { flex: 0 0 auto; text-align: right; }
         .history-footer { display: flex; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid #e8eee9; }
         .notice { margin: 16px 0 0; padding: 12px 14px; border-radius: 9px; background: #fff0ef; color: #a42b24; }
+        .push-alert-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; padding: 13px 15px; border: 1px solid #d6e2d8; border-radius: 10px; background: #fff; }
+        .push-alert-controls p { flex: 1 1 240px; margin: 0; color: #526357; font-size: .86rem; }
+        .push-alert-controls button { padding: 9px 13px; border: 0; border-radius: 8px; background: #17613a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+        .push-alert-controls button:disabled { opacity: .65; cursor: wait; }
+        .push-alert-controls [hidden] { display: none; }
         .empty { padding: 18px; border-radius: 10px; background: #f8fbf8; color: #647168; }
         @media (max-width: 700px) {
             .topbar-inner { gap: 8px; padding: 10px 12px; }
@@ -322,6 +337,18 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
     <?php if ($presenceError !== ''): ?>
         <p class="notice" role="alert"><?= orderHistoryEscape($presenceError) ?></p>
     <?php endif; ?>
+    <section
+        class="push-alert-controls"
+        data-shop-push
+        data-shop-id="<?= (int)$shop['id'] ?>"
+        data-csrf-token="<?= orderHistoryEscape($_SESSION['shop_push_csrf']) ?>"
+        data-vapid-public-key="<?= orderHistoryEscape($pushVapidPublicKey) ?>"
+        aria-label="Push order notifications"
+    >
+        <p data-push-status role="status" aria-live="polite">Checking notification settings...</p>
+        <button type="button" data-push-enable hidden>Enable order notifications</button>
+        <button type="button" data-push-disable hidden>Disable on this device</button>
+    </section>
     <p class="notice" id="history-sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
 
     <section class="card">
@@ -414,6 +441,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         <?php endif; ?>
     </section>
 </main>
+<script src="shop-push-notifications.js" defer></script>
 <audio id="history-order-ringtone" src="../Ringtone/new_order.mp3" preload="auto" loop></audio>
     <script>
         (function () {

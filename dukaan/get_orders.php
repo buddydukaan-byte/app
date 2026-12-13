@@ -9,6 +9,7 @@ if (empty($_SESSION['user_id'])) {
 
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopAvailability.php';
+require_once __DIR__ . '/../src/ShopPushNotifications.php';
 
 function getOrdersRespondJson(int $status, array $response): void
 {
@@ -69,6 +70,12 @@ if (
 if (empty($_SESSION['shop_orders_csrf'])) {
     $_SESSION['shop_orders_csrf'] = bin2hex(random_bytes(32));
 }
+if (empty($_SESSION['shop_push_csrf'])) {
+    $_SESSION['shop_push_csrf'] = bin2hex(random_bytes(32));
+}
+$pushVapidPublicKey = ShopPushNotifications::isConfigured()
+    ? ShopPushNotifications::publicKey()
+    : '';
 
 function getOrderStoreStatus(PDO $db, int $shopId): array
 {
@@ -490,6 +497,9 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#17613a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="../site.webmanifest">
     <title>Get the Orders | BuddyDukaan</title>
     <style>
         :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #17211b; background: #f3f7f4; }
@@ -572,6 +582,11 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .notice-error { background: #fff0ef; color: #a42b24; }
         .empty { padding: 18px; border-radius: 10px; background: #f8fbf8; color: #647168; }
         .sound-help { margin: 0; color: #647168; font-size: .82rem; }
+        .push-alert-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 13px 15px; border: 1px solid #d6e2d8; border-radius: 10px; background: #fff; }
+        .push-alert-controls p { flex: 1 1 240px; margin: 0; color: #526357; font-size: .86rem; }
+        .push-alert-controls button { padding: 9px 13px; border: 0; border-radius: 8px; background: #17613a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+        .push-alert-controls button:disabled { opacity: .65; cursor: wait; }
+        .push-alert-controls [hidden] { display: none; }
         @media (max-width: 760px) {
             main { max-width: 720px; margin-top: 24px; }
             .order-heading { grid-template-columns: minmax(0, 1fr) minmax(190px, auto); gap: 14px; }
@@ -663,6 +678,18 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
 <main>
     <p class="sound-help" id="sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
     <section
+        class="push-alert-controls"
+        data-shop-push
+        data-shop-id="<?= (int)$shop['id'] ?>"
+        data-csrf-token="<?= getOrdersEscape($_SESSION['shop_push_csrf']) ?>"
+        data-vapid-public-key="<?= getOrdersEscape($pushVapidPublicKey) ?>"
+        aria-label="Push order notifications"
+    >
+        <p data-push-status role="status" aria-live="polite">Checking notification settings...</p>
+        <button type="button" data-push-enable hidden>Enable order notifications</button>
+        <button type="button" data-push-disable hidden>Disable on this device</button>
+    </section>
+    <section
         class="availability-banner <?= $shopAvailable ? 'availability-active' : 'availability-inactive' ?>"
         id="shop-availability"
         aria-live="polite"
@@ -687,6 +714,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         <?php endif; ?>
     </div>
 </main>
+<script src="shop-push-notifications.js" defer></script>
 <audio id="new-order-ringtone" src="../Ringtone/new_order.mp3" preload="auto" loop></audio>
 <script>
     (function () {
