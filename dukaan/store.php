@@ -88,22 +88,16 @@ $storePhoneLink = str_starts_with($storePhone, '+')
     : $storePhoneDigits;
 
 // Get products for this shop
-$products = [];
-if ($storeActive) {
-    $stmt = $pdo->prepare(
-        'SELECT p.*,
-                COALESCE(NULLIF(BTRIM(pt.name), \'\'), NULLIF(BTRIM(p.product_type), \'\')) AS display_product_type
-         FROM products AS p
-         JOIN shops AS s ON s.id = p.shop_id
-         LEFT JOIN product_types AS pt ON pt.id = p.product_type_id
-         WHERE p.shop_id = ? AND p.is_active = TRUE
-           AND s.is_active = TRUE AND s.is_online = TRUE
-           AND ' . ShopAvailability::presenceSql('s') . '
-         ORDER BY p.is_featured DESC, p.created_at DESC'
-    );
-    $stmt->execute([$shop['id']]);
-    $products = $stmt->fetchAll();
-}
+$stmt = $pdo->prepare(
+    'SELECT p.*,
+            COALESCE(NULLIF(BTRIM(pt.name), \'\'), NULLIF(BTRIM(p.product_type), \'\')) AS display_product_type
+     FROM products AS p
+     LEFT JOIN product_types AS pt ON pt.id = p.product_type_id
+     WHERE p.shop_id = ? AND p.is_active = TRUE
+     ORDER BY p.is_featured DESC, p.created_at DESC'
+);
+$stmt->execute([$shop['id']]);
+$products = $stmt->fetchAll();
 
 $productTypes = [];
 $productTypeIndexes = [];
@@ -1260,8 +1254,10 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                                                     <?php endif; ?>
                                                 </div>
                                             </div>
-                                            <div class="store-product-cart-control" data-store-cart-control></div>
-                                            <p class="store-cart-status" data-store-cart-status role="status" aria-live="polite"></p>
+                                            <?php if ($storeActive): ?>
+                                                <div class="store-product-cart-control" data-store-cart-control></div>
+                                                <p class="store-cart-status" data-store-cart-status role="status" aria-live="polite"></p>
+                                            <?php endif; ?>
                                         </div>
                                     </article>
                                 <?php endforeach; ?>
@@ -1273,17 +1269,19 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         <?php endif; ?>
     </main>
 
-    <dialog id="storeVariantDialog" class="store-variant-dialog" aria-labelledby="storeVariantDialogTitle">
-        <form method="dialog" class="store-variant-dialog-content" id="storeVariantDialogForm">
-            <h2 id="storeVariantDialogTitle">Choose a variant</h2>
-            <p id="storeVariantProductName"></p>
-            <div class="store-variant-options" id="storeVariantOptions"></div>
-            <div class="store-variant-dialog-actions">
-                <button type="button" class="store-variant-dialog-cancel" id="storeVariantDialogCancel">Cancel</button>
-                <button type="submit" class="store-variant-dialog-confirm" id="storeVariantDialogConfirm">Add to cart</button>
-            </div>
-        </form>
-    </dialog>
+    <?php if ($storeActive): ?>
+        <dialog id="storeVariantDialog" class="store-variant-dialog" aria-labelledby="storeVariantDialogTitle">
+            <form method="dialog" class="store-variant-dialog-content" id="storeVariantDialogForm">
+                <h2 id="storeVariantDialogTitle">Choose a variant</h2>
+                <p id="storeVariantProductName"></p>
+                <div class="store-variant-options" id="storeVariantOptions"></div>
+                <div class="store-variant-dialog-actions">
+                    <button type="button" class="store-variant-dialog-cancel" id="storeVariantDialogCancel">Cancel</button>
+                    <button type="submit" class="store-variant-dialog-confirm" id="storeVariantDialogConfirm">Add to cart</button>
+                </div>
+            </form>
+        </dialog>
+    <?php endif; ?>
 
     <footer class="store-footer" role="contentinfo">
         <div class="footer-inner">
@@ -1383,6 +1381,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         const storeAccountAvatar = document.getElementById('storeAccountAvatar');
         const storeCartLink = document.getElementById('storeCartLink');
         const storeCartCount = document.getElementById('storeCartCount');
+        const storeIsActive = <?= json_encode($storeActive, JSON_THROW_ON_ERROR) ?>;
         const customerCatalogEndpoint = '/dukaan/api/customer-catalog.php';
         const storeCartQuantities = new Map();
         const storeProductGroups = [];
@@ -1405,6 +1404,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         }
 
         function renderStoreProductCartControl(group) {
+            if (!storeIsActive) return;
             const selectedVariant = group.selectedVariant;
             const productId = selectedVariant ? Number(selectedVariant.id) : 0;
             const quantity = productId ? storeCartQuantities.get(productId) || 0 : 0;
@@ -1514,24 +1514,26 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             storeVariantDialog.showModal();
         }
 
-        storeVariantDialogCancel.addEventListener('click', () => {
-            pendingStoreVariantGroup = null;
-            storeVariantDialog.close();
-        });
-        storeVariantDialog.addEventListener('close', () => {
-            pendingStoreVariantGroup = null;
-        });
-        storeVariantDialogForm.addEventListener('submit', event => {
-            event.preventDefault();
-            const selected = storeVariantDialogForm.querySelector('input[name="store_selected_variant"]:checked');
-            if (!selected || !pendingStoreVariantGroup) return;
-            const group = pendingStoreVariantGroup;
-            const variant = group.variants[Number(selected.value)];
-            pendingStoreVariantGroup = null;
-            storeVariantDialog.close();
-            group.selectedVariant = variant;
-            changeStoreProductQuantity(group, variant, 1);
-        });
+        if (storeIsActive) {
+            storeVariantDialogCancel.addEventListener('click', () => {
+                pendingStoreVariantGroup = null;
+                storeVariantDialog.close();
+            });
+            storeVariantDialog.addEventListener('close', () => {
+                pendingStoreVariantGroup = null;
+            });
+            storeVariantDialogForm.addEventListener('submit', event => {
+                event.preventDefault();
+                const selected = storeVariantDialogForm.querySelector('input[name="store_selected_variant"]:checked');
+                if (!selected || !pendingStoreVariantGroup) return;
+                const group = pendingStoreVariantGroup;
+                const variant = group.variants[Number(selected.value)];
+                pendingStoreVariantGroup = null;
+                storeVariantDialog.close();
+                group.selectedVariant = variant;
+                changeStoreProductQuantity(group, variant, 1);
+            });
+        }
 
         async function changeStoreProductQuantity(group, variant, targetQuantity) {
             const productId = Number(variant.id);
@@ -1642,17 +1644,19 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             }
         }
 
-        document.querySelectorAll('.store-product-card').forEach(card => {
-            const variants = JSON.parse(card.dataset.productVariants);
-            const group = {
-                variants,
-                selectedVariant: variants.length === 1 ? variants[0] : null,
-                control: card.querySelector('[data-store-cart-control]'),
-                status: card.querySelector('[data-store-cart-status]')
-            };
-            storeProductGroups.push(group);
-            renderStoreProductCartControl(group);
-        });
+        if (storeIsActive) {
+            document.querySelectorAll('.store-product-card').forEach(card => {
+                const variants = JSON.parse(card.dataset.productVariants);
+                const group = {
+                    variants,
+                    selectedVariant: variants.length === 1 ? variants[0] : null,
+                    control: card.querySelector('[data-store-cart-control]'),
+                    status: card.querySelector('[data-store-cart-status]')
+                };
+                storeProductGroups.push(group);
+                renderStoreProductCartControl(group);
+            });
+        }
 
         initializeStoreCart();
     </script>
