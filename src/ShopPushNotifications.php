@@ -133,6 +133,7 @@ final class ShopPushNotifications
                 'title' => 'New customer order',
                 'body' => 'Order ' . $orderReference . ' is waiting for acceptance at ' . (string)$shop['shop_name'] . '.',
                 'url' => '/dukaan/get_orders.php?shop_id=' . $shopId,
+                'shop_id' => $shopId,
                 'tag' => 'shop-order-' . $orderReference . '-' . $shopId,
             ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 

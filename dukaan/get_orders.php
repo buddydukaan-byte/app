@@ -2,16 +2,6 @@
 require_once __DIR__ . '/../src/ShopSession.php';
 ShopSession::start();
 
-if (empty($_SESSION['user_id'])) {
-    header('Location: login.php');
-    exit;
-}
-
-require_once __DIR__ . '/../src/Auth.php';
-require_once __DIR__ . '/../src/ShopAvailability.php';
-require_once __DIR__ . '/../src/ShopPushNotifications.php';
-require_once __DIR__ . '/../src/ShopThemeSettings.php';
-
 function getOrdersRespondJson(int $status, array $response): void
 {
     http_response_code($status);
@@ -21,6 +11,24 @@ function getOrdersRespondJson(int $status, array $response): void
     echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
+
+if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+    header('Allow: GET');
+    getOrdersRespondJson(405, [
+        'success' => false,
+        'message' => 'Use GET to view or refresh shop orders.',
+    ]);
+}
+
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
+}
+
+require_once __DIR__ . '/../src/Auth.php';
+require_once __DIR__ . '/../src/ShopAvailability.php';
+require_once __DIR__ . '/../src/ShopPushNotifications.php';
+require_once __DIR__ . '/../src/ShopThemeSettings.php';
 
 $userId = filter_var($_SESSION['user_id'], FILTER_VALIDATE_INT);
 $shopIdInput = $_GET['shop_id'] ?? null;
@@ -233,7 +241,7 @@ if (isset($_GET['poll'])) {
         if (
             ($_GET['include_orders_html'] ?? '') === '1'
             && $knownIds !== null
-            && $knownIds !== $pendingIds
+            && (($_GET['force_html'] ?? '') === '1' || $knownIds !== $pendingIds)
         ) {
             $pollOrders = getShopOrderRows($db, (int)$shop['id']);
             $today = (string)$db->query('SELECT CURRENT_DATE::text')->fetchColumn();
@@ -247,83 +255,6 @@ if (isset($_GET['poll'])) {
         getOrdersRespondJson(503, [
             'success' => false,
             'message' => 'Live order updates are temporarily unavailable.',
-        ]);
-    }
-}
-
-$actionMessage = '';
-$actionSucceeded = false;
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postedToken = $_POST['csrf_token'] ?? null;
-    $sessionToken = $_SESSION['shop_orders_csrf'] ?? null;
-    $allocationId = filter_var($_POST['allocation_id'] ?? null, FILTER_VALIDATE_INT);
-    if (!is_string($postedToken) || !is_string($sessionToken) || !hash_equals($sessionToken, $postedToken)) {
-        $actionMessage = 'This request expired. Refresh the page and try again.';
-    } elseif ($allocationId === false || $allocationId < 1) {
-        $actionMessage = 'That order could not be found. Refresh the page and try again.';
-    } else {
-        try {
-            $action = $_POST['action'] ?? '';
-            if ($action === 'accept') {
-                require_once __DIR__ . '/../src/ShopOrderPolicy.php';
-                $policy = ShopOrderPolicy::get($db);
-                $statement = $db->prepare(
-                    "UPDATE customer_order_shop_allocations AS allocation
-                     SET shop_order_status = 'accepted',
-                         shop_accepted_at = NOW(),
-                         shop_prepare_by = NOW() + (? * INTERVAL '1 minute')
-                     WHERE allocation.id = ?
-                       AND allocation.shop_id = ?
-                       AND allocation.shop_order_status = 'pending'
-                       AND EXISTS (
-                           SELECT 1
-                           FROM customer_orders AS orders
-                           WHERE orders.id = allocation.order_id
-                             AND orders.status = 'placed'
-                       )
-                     RETURNING allocation.id"
-                );
-                $statement->execute([
-                    $policy['preparation_deadline_minutes'],
-                    (int)$allocationId,
-                    (int)$shop['id'],
-                ]);
-                $successText = 'Order accepted.';
-            } elseif ($action === 'ready') {
-                $statement = $db->prepare(
-                    "UPDATE customer_order_shop_allocations AS allocation
-                     SET shop_order_status = 'ready', shop_prepared_at = NOW()
-                     WHERE allocation.id = ?
-                       AND allocation.shop_id = ?
-                       AND allocation.shop_order_status = 'accepted'
-                       AND EXISTS (
-                           SELECT 1
-                           FROM customer_orders AS orders
-                           WHERE orders.id = allocation.order_id
-                             AND orders.status = 'placed'
-                       )
-                     RETURNING allocation.id"
-                );
-                $statement->execute([(int)$allocationId, (int)$shop['id']]);
-                $successText = 'Order marked ready for delivery.';
-            } else {
-                throw new InvalidArgumentException('Choose a valid order action.');
-            }
-            $accepted = $statement->fetchColumn();
-            $statement->closeCursor();
-            $actionMessage = $accepted === false
-                ? 'This order was already updated or is no longer available.'
-                : $successText;
-            $actionSucceeded = $accepted !== false;
-        } catch (Throwable $exception) {
-            error_log('Shop order could not be accepted: ' . $exception->getMessage());
-            $actionMessage = 'The order could not be accepted right now. Please try again.';
-        }
-    }
-    if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
-        getOrdersRespondJson($actionSucceeded ? 200 : 409, [
-            'success' => $actionSucceeded,
-            'message' => $actionMessage,
         ]);
     }
 }
@@ -364,11 +295,6 @@ $pendingIdsJson = json_encode(
     JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
 );
 $csrfToken = (string)$_SESSION['shop_orders_csrf'];
-$successMessage = in_array($actionMessage, [
-    'Order accepted.',
-    'Order marked ready for delivery.',
-], true) ? $actionMessage : '';
-$errorMessage = $actionMessage !== '' && $successMessage === '' ? $actionMessage : '';
 
 function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isPending): void
 {
@@ -432,7 +358,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
         </div>
         <div class="order-total"><strong>Items total</strong><strong>₹<?= number_format($orderTotal, 2) ?></strong></div>
         <?php if ($isPending): ?>
-            <form method="post" class="accept-form">
+                    <form method="post" action="/dukaan/shop-order-action.php" class="accept-form">
                 <input type="hidden" name="csrf_token" value="<?= getOrdersEscape($csrfToken) ?>">
                 <input type="hidden" name="shop_id" value="<?= $shopId ?>">
                 <input type="hidden" name="allocation_id" value="<?= (int)$order['allocation_id'] ?>">
@@ -441,7 +367,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                 <span class="action-status" role="status" aria-live="polite"></span>
             </form>
         <?php elseif ($order['status'] === 'accepted'): ?>
-            <form method="post" class="accept-form">
+                    <form method="post" action="/dukaan/shop-order-action.php" class="accept-form">
                 <input type="hidden" name="csrf_token" value="<?= getOrdersEscape($csrfToken) ?>">
                 <input type="hidden" name="shop_id" value="<?= $shopId ?>">
                 <input type="hidden" name="allocation_id" value="<?= (int)$order['allocation_id'] ?>">
@@ -558,6 +484,17 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         .notification-button.is-muted { color: #647168; }
         .notification-button:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 2px; }
         .notification-button svg { width: 22px; height: 22px; }
+        .notification-mode-picker { position: relative; flex: 0 0 auto; }
+        .notification-mode-options { position: absolute; top: calc(100% + 9px); right: 0; z-index: 6; width: min(290px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid #e1e9e2; border-radius: 12px; background: #fff; box-shadow: 0 10px 28px rgba(22, 50, 31, .15); }
+        .notification-mode-options[hidden] { display: none; }
+        .notification-mode-options h2 { margin: 0 0 8px; font-size: .95rem; }
+        .notification-mode-list { display: grid; gap: 5px; }
+        .notification-mode-option { display: flex; min-height: 44px; align-items: center; gap: 10px; padding: 8px; border: 1px solid transparent; border-radius: 8px; color: #263b2d; cursor: pointer; font-size: .88rem; font-weight: 650; }
+        .notification-mode-option:hover, .notification-mode-option.is-selected { border-color: #b7dfc0; background: #effaf1; }
+        .notification-mode-option:focus-within { outline: 3px solid var(--primary-light); outline-offset: 1px; }
+        .notification-mode-option input { margin: 0; accent-color: var(--primary); }
+        .notification-mode-option svg { width: 22px; height: 22px; flex: 0 0 22px; color: var(--primary); }
+        .notification-mode-note { margin: 9px 2px 0; color: #647168; font-size: .75rem; line-height: 1.45; }
         .sound-off-line.is-hidden { display: none; }
         .notification-button.is-muted .sound-off-line { stroke: #dc2626; }
         .notification-button.is-ringing { border-color: #fca5a5; background: #fff1f0; color: #b42318; box-shadow: 0 0 0 4px rgba(220, 38, 38, .1); }
@@ -634,6 +571,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
             .brand-name { font-size: .9rem; }
             .topbar-actions { gap: 7px; }
             .notification-button { width: 40px; height: 40px; }
+            .notification-mode-options { position: fixed; top: calc(74px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 86px - env(safe-area-inset-top)); }
             .nav-menu-toggle { min-height: 40px; gap: 6px; padding: 8px 10px; }
             main { margin-top: 22px; }
             .card, .order-card { padding: 16px; }
@@ -680,14 +618,63 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
             <span class="brand-name"><?= getOrdersEscape($shop['name']) ?> · Orders</span>
         </a>
         <div class="topbar-actions">
-            <button type="button" class="notification-button is-muted" id="notification-button" aria-label="Enable order sound" title="Enable order sound" aria-pressed="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
-                    <path d="M10 21h4"></path>
-                    <path class="sound-off-line" d="M4 4 20 20"></path>
-                </svg>
-                <span class="notification-count" id="notification-count" hidden>0</span>
-            </button>
+            <div class="notification-mode-picker" id="notification-mode-picker">
+                <button
+                    type="button"
+                    class="notification-button"
+                    id="notification-button"
+                    aria-label="Choose order alert mode"
+                    title="Choose order alert mode"
+                    aria-haspopup="true"
+                    aria-expanded="false"
+                    aria-controls="notification-mode-options"
+                >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                        <path d="M10 21h4"></path>
+                        <path class="sound-off-line" d="M4 4 20 20"></path>
+                    </svg>
+                    <span class="notification-count" id="notification-count" hidden>0</span>
+                </button>
+                <div class="notification-mode-options" id="notification-mode-options" hidden>
+                    <h2>Order alert mode</h2>
+                    <div class="notification-mode-list" role="radiogroup" aria-label="Choose sound and vibration">
+                        <label class="notification-mode-option">
+                            <input type="radio" name="order-alert-mode" value="sound-vibrate">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                                <path d="M10 21h4M2 7 0.8 5.8M22 7l1.2-1.2M2 13l-1.5-.5M22 13l1.5-.5"></path>
+                            </svg>
+                            <span>Sound + vibration</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="order-alert-mode" value="sound">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                                <path d="M10 21h4M21 8a9 9 0 0 1 0 8"></path>
+                            </svg>
+                            <span>Sound only</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="order-alert-mode" value="vibrate">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <rect x="7" y="3" width="10" height="18" rx="2"></rect>
+                                <path d="M10 17h4M4 8v8M20 8v8M2 10v4M22 10v4"></path>
+                            </svg>
+                            <span>Vibration only</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="order-alert-mode" value="silent">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
+                                <path d="m4 4 16 16"></path>
+                            </svg>
+                            <span>No sound or vibration</span>
+                        </label>
+                    </div>
+                    <p class="notification-mode-note">When this page is closed, push uses the device notification sound rather than the custom ringtone. Vibration options depend on browser and device support.</p>
+                </div>
+            </div>
             <details class="nav-menu">
                 <summary class="nav-menu-toggle" aria-label="Toggle shop navigation">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -712,6 +699,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
 </nav>
 <main>
     <p class="sound-help" id="sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
+    <p class="sound-help" id="vibration-help" hidden role="status">Vibration is not available in this browser or device.</p>
     <section
         class="push-alert-controls"
         data-shop-push
@@ -736,12 +724,6 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
             <p id="shop-availability-message"><?= getOrdersEscape($shopAvailabilityMessage) ?></p>
         </div>
     </section>
-    <?php if ($successMessage !== ''): ?>
-        <p class="notice notice-success" role="status"><?= getOrdersEscape($successMessage) ?></p>
-    <?php endif; ?>
-    <?php if ($errorMessage !== ''): ?>
-        <p class="notice notice-error" role="alert"><?= getOrdersEscape($errorMessage) ?></p>
-    <?php endif; ?>
     <div id="orders-container">
         <?php if ($loadError !== ''): ?>
             <p class="notice notice-error" role="alert"><?= getOrdersEscape($loadError) ?></p>
@@ -757,19 +739,35 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         let pendingIds = <?= $pendingIdsJson ?>.map(String);
         const notificationButton = document.getElementById('notification-button');
         const notificationCount = document.getElementById('notification-count');
+        const notificationModePicker = document.getElementById('notification-mode-picker');
+        const notificationModeOptions = document.getElementById('notification-mode-options');
+        const alertModeInputs = notificationModeOptions.querySelectorAll('input[name="order-alert-mode"]');
         const soundHelp = document.getElementById('sound-help');
+        const vibrationHelp = document.getElementById('vibration-help');
         const ringtone = document.getElementById('new-order-ringtone');
         const ordersContainer = document.getElementById('orders-container');
         const shopAvailability = document.getElementById('shop-availability');
         const shopAvailabilityLabel = document.getElementById('shop-availability-label');
         const shopAvailabilityMessage = document.getElementById('shop-availability-message');
-        const soundPreferenceKey = 'buddydukaan-order-sound-<?= (int)$shop['id'] ?>';
-        let soundPlaybackBlocked = false;
-        let soundEnabled = false;
+        const shopId = <?= (int)$shop['id'] ?>;
+        const soundPreferenceKey = 'buddydukaan-order-sound-' + shopId;
+        const alertModePreferenceKey = 'buddydukaan-order-alert-mode-' + shopId;
+        const alertModes = {
+            'sound-vibrate': { label: 'Sound + vibration', sound: true, vibrate: true },
+            sound: { label: 'Sound only', sound: true, vibrate: false },
+            vibrate: { label: 'Vibration only', sound: false, vibrate: true },
+            silent: { label: 'No sound or vibration', sound: false, vibrate: false }
+        };
+        let alertMode = 'sound-vibrate';
         try {
-            soundEnabled = window.localStorage.getItem(soundPreferenceKey) === 'enabled';
+            const savedAlertMode = window.localStorage.getItem(alertModePreferenceKey);
+            if (Object.prototype.hasOwnProperty.call(alertModes, savedAlertMode)) {
+                alertMode = savedAlertMode;
+            } else if (window.localStorage.getItem(soundPreferenceKey) === 'disabled') {
+                alertMode = 'silent';
+            }
         } catch (error) {
-            console.warn('Order sound preference could not be loaded:', error);
+            console.warn('Order alert preference could not be loaded:', error);
         }
 
         function formatCountdown(totalSeconds) {
@@ -812,78 +810,136 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                 : 'Store availability could not be verified. Products will not be listed until the connection is restored.';
         }
 
-        function updatePendingState(ids) {
+        function updatePendingState(ids, shouldVibrate) {
             notificationCount.textContent = String(ids.length);
             notificationCount.hidden = ids.length === 0;
-            notificationButton.classList.toggle('is-ringing', soundEnabled && ids.length > 0);
-            if (ids.length === 0) {
-                ringtone.pause();
-                ringtone.currentTime = 0;
-                return;
-            }
-            if (soundEnabled && ringtone.paused) {
+            notificationButton.classList.toggle('is-ringing', alertModes[alertMode].sound && ids.length > 0);
+            if (ids.length === 0 || !alertModes[alertMode].sound) {
+                stopRingtone();
+            } else if (ringtone.paused) {
                 playRingtone();
+            }
+            if (shouldVibrate && ids.length > 0) {
+                vibrateForOrder();
             }
         }
 
-        function updateSoundToggle() {
-            notificationButton.classList.toggle('is-muted', !soundEnabled);
-            notificationButton.classList.toggle('is-ringing', soundEnabled && pendingIds.length > 0);
-            notificationButton.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
-            notificationButton.setAttribute(
-                'aria-label',
-                soundEnabled ? 'Mute order sound' : 'Enable order sound'
-            );
-            notificationButton.title = soundEnabled ? 'Mute order sound' : 'Enable order sound';
-            notificationButton.querySelector('.sound-off-line').classList.toggle('is-hidden', soundEnabled);
+        function updateAlertModeUI() {
+            const mode = alertModes[alertMode];
+            notificationButton.classList.toggle('is-muted', !mode.sound);
+            notificationButton.classList.toggle('is-ringing', mode.sound && pendingIds.length > 0);
+            notificationButton.setAttribute('aria-label', 'Order alert mode: ' + mode.label + '. Choose alert mode.');
+            notificationButton.title = 'Order alert mode: ' + mode.label;
+            notificationButton.querySelector('.sound-off-line').classList.toggle('is-hidden', mode.sound);
+            vibrationHelp.hidden = !mode.vibrate || typeof navigator.vibrate === 'function';
+            alertModeInputs.forEach(function (input) {
+                input.checked = input.value === alertMode;
+                input.closest('.notification-mode-option').classList.toggle('is-selected', input.checked);
+            });
+        }
+
+        function setModeMenuOpen(open) {
+            notificationModeOptions.hidden = !open;
+            notificationButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        function persistAlertMode() {
+            try {
+                window.localStorage.setItem(alertModePreferenceKey, alertMode);
+            } catch (error) {
+                console.warn('Order alert preference could not be saved:', error);
+            }
+            window.dispatchEvent(new CustomEvent('buddydukaan:order-alert-mode-change', {
+                detail: { shopId: shopId, mode: alertMode }
+            }));
+        }
+
+        function stopRingtone() {
+            ringtone.pause();
+            ringtone.currentTime = 0;
+            if (!alertModes[alertMode].sound) soundHelp.hidden = true;
+        }
+
+        function vibrateForOrder() {
+            if (!alertModes[alertMode].vibrate) return;
+            if (typeof navigator.vibrate !== 'function') {
+                vibrationHelp.hidden = false;
+                return;
+            }
+            vibrationHelp.hidden = navigator.vibrate([250, 100, 250]) !== false;
+        }
+
+        function selectAlertMode(mode) {
+            if (!Object.prototype.hasOwnProperty.call(alertModes, mode)) return;
+            alertMode = mode;
+            if (!alertModes[alertMode].vibrate && typeof navigator.vibrate === 'function') {
+                navigator.vibrate(0);
+            }
+            persistAlertMode();
+            updateAlertModeUI();
+            setModeMenuOpen(false);
+
+            if (!alertModes[alertMode].sound) {
+                stopRingtone();
+            } else if (pendingIds.length > 0) {
+                playRingtone();
+            }
+            if (pendingIds.length > 0 && alertModes[alertMode].vibrate) {
+                vibrateForOrder();
+            }
         }
 
         function playRingtone() {
             ringtone.play().then(function () {
-                soundPlaybackBlocked = false;
                 soundHelp.hidden = true;
             }).catch(function (error) {
                 console.warn('Order ringtone playback was blocked:', error);
-                soundPlaybackBlocked = true;
                 soundHelp.hidden = false;
             });
         }
 
         notificationButton.addEventListener('click', function () {
-            if (!(soundEnabled && soundPlaybackBlocked)) {
-                soundEnabled = !soundEnabled;
-                try {
-                    window.localStorage.setItem(soundPreferenceKey, soundEnabled ? 'enabled' : 'disabled');
-                } catch (error) {
-                    console.warn('Order sound preference could not be saved:', error);
+            const willOpen = notificationModeOptions.hidden;
+            setModeMenuOpen(willOpen);
+            if (!willOpen) return;
+
+            if (alertModes[alertMode].sound) {
+                playRingtone();
+                if (pendingIds.length === 0) {
+                    window.setTimeout(function () {
+                        if (alertModes[alertMode].sound && pendingIds.length === 0) {
+                            stopRingtone();
+                        }
+                    }, 1000);
                 }
-            }
-            updateSoundToggle();
-            if (!soundEnabled) {
-                ringtone.pause();
-                ringtone.currentTime = 0;
-                soundHelp.hidden = true;
-                return;
-            }
-            playRingtone();
-            if (pendingIds.length === 0) {
-                window.setTimeout(function () {
-                    if (soundEnabled && pendingIds.length === 0) {
-                        ringtone.pause();
-                        ringtone.currentTime = 0;
-                    }
-                }, 1000);
             }
         });
 
-        updateSoundToggle();
-        updatePendingState(pendingIds);
+        notificationModeOptions.addEventListener('change', function (event) {
+            const input = event.target.closest('input[name="order-alert-mode"]');
+            if (input && input.checked) selectAlertMode(input.value);
+        });
+        document.addEventListener('click', function (event) {
+            if (!notificationModePicker.contains(event.target)) setModeMenuOpen(false);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !notificationModeOptions.hidden) {
+                setModeMenuOpen(false);
+                notificationButton.focus();
+            }
+        });
+
+        updateAlertModeUI();
+        persistAlertMode();
+        updatePendingState(pendingIds, pendingIds.length > 0);
         updateDeadlineTimers();
         window.setInterval(updateDeadlineTimers, 1000);
-        async function refreshOrders() {
+        async function refreshOrders(forceHtml) {
             try {
                 const response = await fetch(
-                    'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&include_orders_html=1&known_ids=' + encodeURIComponent(pendingIds.join(',')),
+                    'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&include_orders_html=1'
+                    + (forceHtml ? '&force_html=1' : '')
+                    + '&known_ids=' + encodeURIComponent(pendingIds.join(',')),
                     {
                         headers: { 'Accept': 'application/json' },
                         cache: 'no-store'
@@ -896,20 +952,26 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                 }
                 updateShopAvailability(data.shop_availability);
                 const updatedIds = data.pending_ids.map(String);
-                if (updatedIds.join(',') !== pendingIds.join(',')) {
+                const pendingIdsChanged = updatedIds.join(',') !== pendingIds.join(',');
+                if (forceHtml || pendingIdsChanged) {
                     if (typeof data.orders_html !== 'string') {
                         window.location.reload();
-                        return;
+                        return true;
                     }
                     ordersContainer.innerHTML = data.orders_html;
+                    const hasNewPendingOrder = updatedIds.some(function (id) {
+                        return !pendingIds.includes(id);
+                    });
                     pendingIds = updatedIds;
-                    updatePendingState(updatedIds);
+                    updatePendingState(updatedIds, hasNewPendingOrder);
                 } else {
-                    updatePendingState(updatedIds);
+                    updatePendingState(updatedIds, false);
                 }
+                return true;
             } catch (error) {
                 console.error('Live shop order refresh failed:', error);
                 updateShopAvailability(null);
+                return false;
             }
         }
 
@@ -926,7 +988,8 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
             status.textContent = '';
 
             try {
-                const response = await fetch(form.action || window.location.href, {
+                const formAction = form.getAttribute('action') || window.location.href;
+                const response = await fetch(formAction, {
                     method: 'POST',
                     headers: {
                         'Accept': 'application/json',
@@ -935,11 +998,33 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                     body: new FormData(form),
                     cache: 'no-store'
                 });
+                const contentType = response.headers.get('content-type') || '';
+                if (!contentType.toLowerCase().includes('application/json')) {
+                    if (response.redirected) {
+                        const responseUrl = response.url || '';
+                        const redirectPath = responseUrl.indexOf(window.location.origin) === 0
+                            ? responseUrl.slice(window.location.origin.length).split(/[?#]/)[0]
+                            : responseUrl.split(/[?#]/)[0];
+                        console.error('Shop order update was redirected:', {
+                            requestUrl: form.action,
+                            responseUrl: responseUrl,
+                            status: response.status
+                        });
+                        throw new Error(
+                            'The server redirected this update to ' + (redirectPath || 'another page')
+                            + ' (HTTP ' + response.status + '). Refresh and retry; if it persists, share this path.'
+                        );
+                    }
+                    throw new Error('The server returned an unexpected response. Refresh the page and try again.');
+                }
                 const result = await response.json();
                 if (!response.ok || !result.success) {
                     throw new Error(result.message || 'The order could not be updated. Please try again.');
                 }
-                await refreshOrders();
+                const refreshed = await refreshOrders(true);
+                if (!refreshed) {
+                    throw new Error('The order was updated, but the page could not refresh. Reload this page.');
+                }
             } catch (error) {
                 status.textContent = error.message || 'The order could not be updated. Please try again.';
                 button.disabled = false;

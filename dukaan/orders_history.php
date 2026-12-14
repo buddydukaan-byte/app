@@ -234,20 +234,33 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         .account-name { color: #263b2d; font-size: .86rem; font-weight: 750; overflow-wrap: anywhere; }
         .account-email { max-width: 100%; color: #647168; font-size: .78rem; overflow-wrap: anywhere; }
         .topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; }
-        .notification-toggle { position: relative; display: inline-flex; width: 44px; height: 44px; flex: 0 0 44px; align-items: center; justify-content: center; padding: 0; border: 1px solid #d6e2d8; border-radius: 50%; background: #f8fbf8; color: var(--primary); cursor: pointer; }
-        .notification-toggle.is-muted { color: #647168; }
-        .notification-toggle:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 2px; }
-        .notification-toggle svg { width: 22px; height: 22px; }
-        .sound-off-line.is-hidden { display: none; }
-        .notification-toggle.is-muted .sound-off-line { stroke: #dc2626; }
-        .notification-toggle.is-ringing { border-color: #fca5a5; background: #fff1f0; color: #b42318; box-shadow: 0 0 0 4px rgba(220, 38, 38, .1); }
-        .notification-toggle.is-ringing svg { transform-origin: 50% 10%; animation: notification-ring .9s ease-in-out infinite; }
         @keyframes notification-ring {
             0%, 100% { transform: rotate(0); }
             10%, 30%, 50%, 70% { transform: rotate(12deg); }
             20%, 40%, 60%, 80% { transform: rotate(-12deg); }
             90% { transform: rotate(0); }
         }
+        .notification-mode-picker { position: relative; flex: 0 0 auto; }
+        .notification-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #d6e2d8; border-radius: 50%; background: #f8fbf8; color: var(--primary); cursor: pointer; }
+        .notification-button.is-muted { color: #647168; }
+        .notification-button:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 2px; }
+        .notification-button svg { width: 22px; height: 22px; }
+        .notification-mode-options { position: absolute; top: calc(100% + 9px); right: 0; z-index: 6; width: min(290px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid #e1e9e2; border-radius: 12px; background: #fff; box-shadow: 0 10px 28px rgba(22, 50, 31, .15); }
+        .notification-mode-options[hidden] { display: none; }
+        .notification-mode-options h2 { margin: 0 0 8px; font-size: .95rem; }
+        .notification-mode-list { display: grid; gap: 5px; }
+        .notification-mode-option { display: flex; min-height: 44px; align-items: center; gap: 10px; padding: 8px; border: 1px solid transparent; border-radius: 8px; color: #263b2d; cursor: pointer; font-size: .88rem; font-weight: 650; }
+        .notification-mode-option:hover, .notification-mode-option.is-selected { border-color: #b7dfc0; background: #effaf1; }
+        .notification-mode-option:focus-within { outline: 3px solid var(--primary-light); outline-offset: 1px; }
+        .notification-mode-option input { width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; accent-color: var(--primary); }
+        .notification-mode-option svg { width: 22px; height: 22px; flex: 0 0 22px; color: var(--primary); }
+        .notification-mode-note { margin: 9px 2px 0; color: #647168; font-size: .75rem; line-height: 1.45; }
+        .sound-off-line.is-hidden { display: none; }
+        .notification-button.is-muted .sound-off-line { stroke: #dc2626; }
+        .notification-button.is-ringing { border-color: #fca5a5; background: #fff1f0; color: #b42318; box-shadow: 0 0 0 4px rgba(220, 38, 38, .1); }
+        .notification-button.is-ringing svg { transform-origin: 50% 10%; animation: notification-ring .9s ease-in-out infinite; }
+        .notification-count { position: absolute; top: -4px; right: -5px; min-width: 21px; padding: 3px 5px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+        .notification-count[hidden] { display: none; }
         .nav-menu { position: relative; }
         .nav-menu summary { list-style: none; }
         .nav-menu summary::-webkit-details-marker { display: none; }
@@ -266,9 +279,9 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         .filter-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; align-items: end; gap: 12px; }
         label { display: grid; gap: 6px; color: #35443a; font-size: .9rem; font-weight: 650; }
         input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #ccd8ce; border-radius: 8px; font: inherit; }
-        button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-        button:hover, .button:hover { background: var(--primary-hover); }
-        .notification-toggle:hover { background: var(--primary-light); }
+        button:not(.notification-button), .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+        button:not(.notification-button):hover, .button:hover { background: var(--primary-hover); }
+        .notification-button:hover { background: var(--primary-light); }
         .button.secondary { border: 1px solid #d5e0d7; background: var(--primary-light); color: var(--primary); }
         .history-list { display: grid; gap: 14px; }
         .history-card { padding: 18px; border: 1px solid #e2eae3; border-radius: 12px; }
@@ -300,7 +313,8 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
             .store-logo { width: 36px; height: 36px; flex-basis: 36px; }
             .brand-name { font-size: .9rem; }
             .topbar-actions { gap: 7px; }
-            .notification-toggle { width: 40px; height: 40px; flex-basis: 40px; }
+            .notification-button { width: 40px; height: 40px; }
+            .notification-mode-options { position: fixed; top: calc(74px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 86px - env(safe-area-inset-top)); }
             .nav-menu-toggle { min-height: 40px; gap: 6px; padding: 8px 10px; }
             main { margin-top: 20px; padding: 0 12px 24px; }
             .card { padding: 16px; }
@@ -322,7 +336,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
             .history-footer { align-items: flex-start; flex-direction: column; }
         }
         @media (prefers-reduced-motion: reduce) {
-            .notification-toggle.is-ringing svg { animation: none; }
+            .notification-button.is-ringing svg { animation: none; }
         }
     </style>
 </head>
@@ -338,13 +352,54 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
             <span class="brand-name"><?= orderHistoryEscape($shop['name']) ?> · Orders History</span>
         </a>
         <div class="topbar-actions">
-            <button type="button" class="notification-toggle is-muted" id="history-sound-toggle" aria-label="Enable order sound" title="Enable order sound" aria-pressed="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
-                    <path d="M10 21h4"></path>
-                    <path class="sound-off-line" d="M4 4 20 20"></path>
-                </svg>
-            </button>
+            <div class="notification-mode-picker" id="history-notification-mode-picker">
+                <button type="button" class="notification-button" id="history-notification-button" aria-label="Choose order alert mode" title="Choose order alert mode" aria-haspopup="true" aria-expanded="false" aria-controls="history-notification-mode-options">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                        <path d="M10 21h4"></path>
+                        <path class="sound-off-line" d="M4 4 20 20"></path>
+                    </svg>
+                    <span class="notification-count" id="history-notification-count" hidden>0</span>
+                </button>
+                <div class="notification-mode-options" id="history-notification-mode-options" hidden>
+                    <h2>Order alert mode</h2>
+                    <div class="notification-mode-list" role="radiogroup" aria-label="Choose sound and vibration">
+                        <label class="notification-mode-option">
+                            <input type="radio" name="history-order-alert-mode" value="sound-vibrate">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                                <path d="M10 21h4M2 7 0.8 5.8M22 7l1.2-1.2M2 13l-1.5-.5M22 13l1.5-.5"></path>
+                            </svg>
+                            <span>Sound + vibration</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="history-order-alert-mode" value="sound">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                                <path d="M10 21h4M21 8a9 9 0 0 1 0 8"></path>
+                            </svg>
+                            <span>Sound only</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="history-order-alert-mode" value="vibrate">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <rect x="7" y="3" width="10" height="18" rx="2"></rect>
+                                <path d="M10 17h4M4 8v8M20 8v8M2 10v4M22 10v4"></path>
+                            </svg>
+                            <span>Vibration only</span>
+                        </label>
+                        <label class="notification-mode-option">
+                            <input type="radio" name="history-order-alert-mode" value="silent">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9M10 21h4"></path>
+                                <path d="m4 4 16 16"></path>
+                            </svg>
+                            <span>No sound or vibration</span>
+                        </label>
+                    </div>
+                    <p class="notification-mode-note">When this page is closed, push uses the device notification sound rather than the custom ringtone. Vibration options depend on browser and device support.</p>
+                </div>
+            </div>
             <details class="nav-menu">
                 <summary class="nav-menu-toggle" aria-label="Toggle shop navigation">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -386,7 +441,8 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         <button type="button" data-push-enable hidden>Enable order notifications</button>
         <button type="button" data-push-disable hidden>Disable on this device</button>
     </section>
-    <p class="notice" id="history-sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
+    <p class="sound-help" id="history-sound-help" hidden role="status">The browser blocked automatic order sounds. Check this site's sound or autoplay settings.</p>
+    <p class="sound-help" id="history-vibration-help" hidden role="status">Vibration is not available in this browser or device.</p>
 
     <section class="card">
         <form class="filter-form" method="get" action="orders_history.php">
@@ -478,74 +534,162 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         <?php endif; ?>
     </section>
 </main>
-<p class="sound-help" id="history-sound-help" hidden role="status">The browser blocked order sound playback.</p>
 <script src="shop-push-notifications.js" defer></script>
 <audio id="history-order-ringtone" src="../Ringtone/new_order.mp3" preload="auto" loop></audio>
     <script>
         (function () {
             const presenceUrl = 'get_orders.php?poll=1&shop_id=<?= (int)$shop['id'] ?>&known_ids=';
+            const notificationButton = document.getElementById('history-notification-button');
+            const notificationCount = document.getElementById('history-notification-count');
+            const notificationModePicker = document.getElementById('history-notification-mode-picker');
+            const notificationModeOptions = document.getElementById('history-notification-mode-options');
+            const alertModeInputs = notificationModeOptions.querySelectorAll('input[name="history-order-alert-mode"]');
             const ringtone = document.getElementById('history-order-ringtone');
             const soundHelp = document.getElementById('history-sound-help');
-            const soundToggle = document.getElementById('history-sound-toggle');
-            const soundPreferenceKey = 'buddydukaan-order-sound-<?= (int)$shop['id'] ?>';
+            const vibrationHelp = document.getElementById('history-vibration-help');
+            const shopId = <?= (int)$shop['id'] ?>;
+            const soundPreferenceKey = 'buddydukaan-order-sound-' + shopId;
+            const alertModePreferenceKey = 'buddydukaan-order-alert-mode-' + shopId;
+            const alertModes = {
+                'sound-vibrate': { label: 'Sound + vibration', sound: true, vibrate: true },
+                sound: { label: 'Sound only', sound: true, vibrate: false },
+                vibrate: { label: 'Vibration only', sound: false, vibrate: true },
+                silent: { label: 'No sound or vibration', sound: false, vibrate: false }
+            };
             let pendingIds = null;
-            let soundPlaybackBlocked = false;
-            let soundEnabled = false;
+            let alertMode = 'sound-vibrate';
             try {
-                soundEnabled = window.localStorage.getItem(soundPreferenceKey) === 'enabled';
+                const savedAlertMode = window.localStorage.getItem(alertModePreferenceKey);
+                if (Object.prototype.hasOwnProperty.call(alertModes, savedAlertMode)) {
+                    alertMode = savedAlertMode;
+                } else if (window.localStorage.getItem(soundPreferenceKey) === 'disabled') {
+                    alertMode = 'silent';
+                }
             } catch (error) {
-                console.warn('Order sound preference could not be loaded:', error);
+                console.warn('Order alert preference could not be loaded:', error);
             }
 
-            function updateSoundToggle() {
-                soundToggle.classList.toggle('is-muted', !soundEnabled);
-                soundToggle.classList.toggle('is-ringing', soundEnabled && pendingIds !== null && pendingIds.length > 0);
-                soundToggle.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
-                soundToggle.setAttribute('aria-label', soundEnabled ? 'Mute order sound' : 'Enable order sound');
-                soundToggle.title = soundEnabled ? 'Mute order sound' : 'Enable order sound';
-                soundToggle.querySelector('.sound-off-line').classList.toggle('is-hidden', soundEnabled);
+            function stopRingtone() {
+                ringtone.pause();
+                ringtone.currentTime = 0;
+                if (!alertModes[alertMode].sound) soundHelp.hidden = true;
             }
 
             function playRingtone() {
                 ringtone.play().then(function () {
-                    soundPlaybackBlocked = false;
                     soundHelp.hidden = true;
                 }).catch(function (error) {
                     console.warn('Order ringtone playback was blocked:', error);
-                    soundPlaybackBlocked = true;
                     soundHelp.hidden = false;
                 });
             }
 
-            soundToggle.addEventListener('click', function () {
-                if (!(soundEnabled && soundPlaybackBlocked)) {
-                    soundEnabled = !soundEnabled;
-                    try {
-                        window.localStorage.setItem(soundPreferenceKey, soundEnabled ? 'enabled' : 'disabled');
-                    } catch (error) {
-                        console.warn('Order sound preference could not be saved:', error);
-                    }
-                }
-                updateSoundToggle();
-                if (!soundEnabled) {
-                    ringtone.pause();
-                    ringtone.currentTime = 0;
-                    soundHelp.hidden = true;
+            function vibrateForOrder() {
+                if (!alertModes[alertMode].vibrate) return;
+                if (typeof navigator.vibrate !== 'function') {
+                    vibrationHelp.hidden = false;
                     return;
                 }
+                vibrationHelp.hidden = navigator.vibrate([250, 100, 250]) !== false;
+            }
 
-                playRingtone();
-                if (pendingIds === null || pendingIds.length === 0) {
-                    window.setTimeout(function () {
-                        if (soundEnabled && (pendingIds === null || pendingIds.length === 0)) {
-                            ringtone.pause();
-                            ringtone.currentTime = 0;
-                        }
-                    }, 1000);
+            function updatePendingState(ids, shouldVibrate) {
+                notificationCount.textContent = String(ids.length);
+                notificationCount.hidden = ids.length === 0;
+                notificationButton.classList.toggle('is-ringing', alertModes[alertMode].sound && ids.length > 0);
+                if (ids.length === 0 || !alertModes[alertMode].sound) {
+                    stopRingtone();
+                } else if (ringtone.paused) {
+                    playRingtone();
+                }
+                if (shouldVibrate && ids.length > 0) {
+                    vibrateForOrder();
+                }
+            }
+
+            function updateAlertModeUI() {
+                const mode = alertModes[alertMode];
+                notificationButton.classList.toggle('is-muted', !mode.sound);
+                notificationButton.classList.toggle('is-ringing', mode.sound && pendingIds !== null && pendingIds.length > 0);
+                notificationButton.setAttribute('aria-label', 'Order alert mode: ' + mode.label + '. Choose alert mode.');
+                notificationButton.title = 'Order alert mode: ' + mode.label;
+                notificationButton.querySelector('.sound-off-line').classList.toggle('is-hidden', mode.sound);
+                vibrationHelp.hidden = !mode.vibrate || typeof navigator.vibrate === 'function';
+                alertModeInputs.forEach(function (input) {
+                    input.checked = input.value === alertMode;
+                    input.closest('.notification-mode-option').classList.toggle('is-selected', input.checked);
+                });
+            }
+
+            function setModeMenuOpen(open) {
+                notificationModeOptions.hidden = !open;
+                notificationButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+            }
+
+            function persistAlertMode() {
+                try {
+                    window.localStorage.setItem(alertModePreferenceKey, alertMode);
+                } catch (error) {
+                    console.warn('Order alert preference could not be saved:', error);
+                }
+                window.dispatchEvent(new CustomEvent('buddydukaan:order-alert-mode-change', {
+                    detail: { shopId: shopId, mode: alertMode }
+                }));
+            }
+
+            function selectAlertMode(mode) {
+                if (!Object.prototype.hasOwnProperty.call(alertModes, mode)) return;
+                alertMode = mode;
+                if (!alertModes[alertMode].vibrate && typeof navigator.vibrate === 'function') {
+                    navigator.vibrate(0);
+                }
+                persistAlertMode();
+                updateAlertModeUI();
+                setModeMenuOpen(false);
+
+                if (!alertModes[alertMode].sound) {
+                    stopRingtone();
+                } else if (pendingIds !== null && pendingIds.length > 0) {
+                    playRingtone();
+                }
+                if (pendingIds !== null && pendingIds.length > 0 && alertModes[alertMode].vibrate) {
+                    vibrateForOrder();
+                }
+            }
+
+            notificationButton.addEventListener('click', function () {
+                const willOpen = notificationModeOptions.hidden;
+                setModeMenuOpen(willOpen);
+                if (!willOpen) return;
+
+                if (alertModes[alertMode].sound) {
+                    playRingtone();
+                    if (pendingIds === null || pendingIds.length === 0) {
+                        window.setTimeout(function () {
+                            if (alertModes[alertMode].sound && (pendingIds === null || pendingIds.length === 0)) {
+                                stopRingtone();
+                            }
+                        }, 1000);
+                    }
                 }
             });
 
-            updateSoundToggle();
+            notificationModeOptions.addEventListener('change', function (event) {
+                const input = event.target.closest('input[name="history-order-alert-mode"]');
+                if (input && input.checked) selectAlertMode(input.value);
+            });
+            document.addEventListener('click', function (event) {
+                if (!notificationModePicker.contains(event.target)) setModeMenuOpen(false);
+            });
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && !notificationModeOptions.hidden) {
+                    setModeMenuOpen(false);
+                    notificationButton.focus();
+                }
+            });
+
+            updateAlertModeUI();
+            persistAlertMode();
 
             async function refreshStorePresence() {
                 try {
@@ -563,14 +707,13 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
                         throw new Error('Pending order status could not be refreshed');
                     }
                     const updatedIds = data.pending_ids.map(String);
+                    const previousIds = pendingIds === null ? [] : pendingIds;
+                    const hasNewPendingOrder = updatedIds.some(function (id) {
+                        return !previousIds.includes(id);
+                    });
                     pendingIds = updatedIds;
-                    updateSoundToggle();
-                    if (pendingIds.length === 0) {
-                        ringtone.pause();
-                        ringtone.currentTime = 0;
-                    } else if (soundEnabled && ringtone.paused) {
-                        playRingtone();
-                    }
+                    updateAlertModeUI();
+                    updatePendingState(updatedIds, hasNewPendingOrder);
                 } catch (error) {
                     console.error('Store presence refresh from order history failed:', error);
                 }

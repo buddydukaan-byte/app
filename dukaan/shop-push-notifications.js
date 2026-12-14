@@ -56,6 +56,31 @@
         return navigator.serviceWorker.register('../service-worker.js', { scope: '../' });
     }
 
+    function syncOrderAlertMode(registration, mode) {
+        const worker = registration.active || registration.waiting || registration.installing;
+        if (!worker) return;
+
+        if (!mode) {
+            try {
+                mode = window.localStorage.getItem('buddydukaan-order-alert-mode-' + shopId)
+                    || 'sound-vibrate';
+            } catch (error) {
+                console.warn('Order alert preference could not be read for push notifications:', error);
+                mode = 'sound-vibrate';
+            }
+        }
+        worker.postMessage({
+            type: 'set-order-alert-mode',
+            shopId: shopId,
+            mode: mode,
+        });
+    }
+
+    window.addEventListener('buddydukaan:order-alert-mode-change', function (event) {
+        if (!event.detail || String(event.detail.shopId) !== String(shopId) || !pushRegistration) return;
+        syncOrderAlertMode(pushRegistration, event.detail.mode);
+    });
+
     async function initialize() {
         const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent)
             || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -99,6 +124,7 @@
         }
         pushRegistration = await registerWorker();
         await navigator.serviceWorker.ready;
+        syncOrderAlertMode(pushRegistration);
         if (Notification.permission !== 'granted') {
             setStatus('Enable notifications once to receive order alerts, including when this page is not open.');
             setEnabled(false);
