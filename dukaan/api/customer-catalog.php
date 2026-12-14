@@ -214,12 +214,23 @@ try {
             }
 
             // Verify product exists and is active
-            $stmt = $pdo->prepare('SELECT id, shop_id, stock_quantity, is_active FROM products WHERE id = ? AND is_active = TRUE');
+            $stmt = $pdo->prepare(
+                'SELECT p.id, p.shop_id, p.stock_quantity,
+                        s.is_active, s.is_online,
+                        ' . ShopAvailability::presenceSql('s') . ' AS inbox_present
+                 FROM products p
+                 JOIN shops s ON s.id = p.shop_id
+                 WHERE p.id = ? AND p.is_active = TRUE'
+            );
             $stmt->execute([$productId]);
             $product = $stmt->fetch();
 
             if (!$product) {
                 respond(404, ['success' => false, 'message' => 'Product not found']);
+            }
+
+            if (!ShopAvailability::isAvailable($product)) {
+                respond(409, ['success' => false, 'message' => 'This store is currently inactive and cannot accept orders.']);
             }
 
             if ($product['stock_quantity'] < $quantity) {
@@ -551,9 +562,7 @@ try {
                             * COS(RADIANS(longitude::DOUBLE PRECISION) - RADIANS(CAST(? AS DOUBLE PRECISION)))
                         ))) AS distance_km
                     FROM shops
-                    WHERE is_active = TRUE AND is_online = TRUE
-                      AND ' . ShopAvailability::presenceSql('shops') . '
-                      AND latitude BETWEEN -90 AND 90
+                    WHERE latitude BETWEEN -90 AND 90
                       AND longitude BETWEEN -180 AND 180
                 )
                 SELECT id, name, slug, city, logo_url, ROUND(distance_km::numeric, 1) AS distance_km

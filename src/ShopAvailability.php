@@ -44,13 +44,13 @@ final class ShopAvailability
     public static function statusMessage(array $status): string
     {
         if (!self::isDatabaseTrue($status['is_active'] ?? false)) {
-            return 'Please reach out to the support team of BuddyDukaan to bring your store live. Until it is active, your products will not be visible to customers.';
+            return 'Please reach out to the support team of BuddyDukaan to bring your store live. Customers can view your products, but cannot add them to cart while the store is inactive.';
         }
         if (!self::isDatabaseTrue($status['is_online'] ?? false)) {
-            return 'Your store is closed. Open it from the Store settings in your dashboard before customers can see your products.';
+            return 'Your store is closed. Open it from the Store settings in your dashboard before customers can add your products to cart.';
         }
         if (!self::isDatabaseTrue($status['inbox_present'] ?? false)) {
-            return 'Keep this Get the Orders page open to make your store visible to customers.';
+            return 'Keep this Get the Orders page open before customers can add your products to cart.';
         }
 
         return 'Your store is active and visible to customers while this page remains open.';
