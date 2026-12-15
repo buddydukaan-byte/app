@@ -99,6 +99,11 @@ $csrfToken = mapsCsrfToken();
                     <span id="distance-value" class="distance-value"></span>
                 </div>
                 <div id="stop-list" class="stop-list"></div>
+                <section id="delivery-instructions-card" class="delivery-instructions-card" hidden>
+                    <h2>Customer delivery instructions</h2>
+                    <p id="delivery-partner-instruction" class="delivery-instruction-text"></p>
+                    <div id="shop-instructions-list" class="shop-instructions-list"></div>
+                </section>
                 <div class="map-actions">
                     <button id="traffic-toggle" class="map-action" type="button" aria-pressed="true"><span>◉</span> Traffic on</button>
                     <button id="recenter-map" class="map-action" type="button"><span>◎</span> Recenter</button>

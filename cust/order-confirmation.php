@@ -3,6 +3,7 @@ session_start();
 
 require_once __DIR__ . '/../src/Database.php';
 require_once __DIR__ . '/../src/ShopPushNotifications.php';
+require_once __DIR__ . '/../Maps/_common.php';
 
 if (empty($_SESSION['customer_id'])) {
     header('Location: /cust/sign_in.php');
@@ -93,7 +94,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             }
 
             $routeStatement = $pdo->prepare(
-                'SELECT allocation.shop_name, allocation.pickup_order
+                'SELECT allocation.shop_id, allocation.shop_name, allocation.pickup_order
                  FROM customer_order_shop_allocations AS allocation
                  WHERE allocation.order_id = (
                      SELECT id FROM customer_orders WHERE order_reference = ?
@@ -111,6 +112,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         $pushStatus = ShopPushNotifications::configurationStatus();
         $pushPublicKey = $pushStatus['configured'] ? ShopPushNotifications::publicKey() : '';
         $pushIssues = implode(' ', $pushStatus['issues']);
+        $mapsCsrfToken = mapsCsrfToken();
     } catch (Throwable $exception) {
         error_log('Customer order confirmation could not be loaded: ' . $exception->getMessage());
         http_response_code(503);
@@ -197,10 +199,24 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         .continue-link:hover { filter: brightness(1.05); box-shadow: 0 11px 26px rgba(24, 122, 69, .28); transform: translateY(-1px); }
         .continue-link:hover::after { transform: translateX(2px); }
         .continue-link:focus-visible { outline: 3px solid rgba(24, 122, 69, .24); outline-offset: 3px; }
+        .instruction-panel { margin-top: 18px; }
+        .instruction-panel h2 { margin-bottom: 6px; }
+        .instruction-panel > p { margin-bottom: 14px; }
+        .instruction-form { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+        .instruction-form:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+        .instruction-form label { font-size: .84rem; font-weight: 800; }
+        .instruction-form textarea { width: 100%; min-height: 82px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: #fff; font: inherit; line-height: 1.45; }
+        .instruction-form textarea:focus { border-color: var(--green); outline: 3px solid rgba(24, 122, 69, .12); }
+        .instruction-form button { width: fit-content; min-height: 40px; padding: 8px 13px; border: 0; border-radius: 10px; background: var(--green); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+        .instruction-form button:disabled { opacity: .65; cursor: wait; }
+        .instruction-status { min-height: 20px; margin: 0; color: var(--muted); font-size: .76rem; }
         @media (max-width: 760px) {
             .page-shell { width: min(100% - 20px, 1120px); margin: 20px auto; }
-            .page-header { flex-direction: column; gap: 10px; }
-            .header-actions { width: 100%; justify-content: space-between; }
+            .page-header { display: grid; grid-template-columns: 1fr; gap: 10px; }
+            .page-header > div:first-child { order: 3; }
+            .header-actions { display: contents; }
+            .continue-link { order: 1; width: 100%; }
+            .order-reference { order: 2; justify-self: start; }
             .content-grid { grid-template-columns: 1fr; }
             .tracking-frame { height: 520px; }
         }
@@ -212,7 +228,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             .page-header h1 strong { font-size: 1.12rem; }
             .header-actions { width: auto; flex: 0 0 auto; align-items: flex-end; flex-direction: column; gap: 7px; }
             .order-reference { font-size: .68rem; }
-            .continue-link { width: auto; min-height: 40px; padding: 8px 11px; font-size: .78rem; border-radius: 12px; }
+            .continue-link { width: 100%; min-height: 40px; padding: 8px 11px; font-size: .78rem; border-radius: 12px; }
             .tracking-card-heading { align-items: flex-start; flex-direction: column; }
             .tracking-frame { height: 470px; }
             .panel { padding: 16px; }
@@ -319,6 +335,35 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                     </div>
                 </section>
 
+                <?php if ($order['tracking_id'] !== null
+                    && !in_array($order['tracking_status'], ['delivered', 'cancelled'], true)): ?>
+                    <section id="delivery-instructions-panel" class="panel instruction-panel" data-delivery-instructions
+                        data-api="/Maps/api/delivery-instructions.php?id=<?= (int)$order['tracking_id'] ?>"
+                        data-csrf="<?= customerOrderConfirmationEscape($mapsCsrfToken) ?>">
+                        <h2>Delivery instructions</h2>
+                        <p>Send instructions to the delivery partner and each pickup store.</p>
+                        <form class="instruction-form" data-instruction-form data-recipient="delivery_partner">
+                            <label for="delivery-partner-instruction">For the delivery partner</label>
+                            <textarea id="delivery-partner-instruction" name="instruction" maxlength="500"
+                                placeholder="Example: Keep the order at the main gate and do not ring the bell."
+                                data-instruction-input required></textarea>
+                            <button type="submit">Send to delivery partner</button>
+                            <p class="instruction-status" data-instruction-status role="status" aria-live="polite"></p>
+                        </form>
+                        <?php foreach ($shopRoute as $shop): ?>
+                            <form class="instruction-form" data-instruction-form data-recipient="shopkeeper"
+                                data-shop-id="<?= (int)$shop['shop_id'] ?>">
+                                <label for="shop-instruction-<?= (int)$shop['shop_id'] ?>">For <?= customerOrderConfirmationEscape($shop['shop_name']) ?></label>
+                                <textarea id="shop-instruction-<?= (int)$shop['shop_id'] ?>" name="instruction" maxlength="500"
+                                    placeholder="Example: The partner will collect this order and leave it at the main gate."
+                                    data-instruction-input required></textarea>
+                                <button type="submit">Send to shopkeeper</button>
+                                <p class="instruction-status" data-instruction-status role="status" aria-live="polite"></p>
+                            </form>
+                        <?php endforeach; ?>
+                    </section>
+                <?php endif; ?>
+
                 <section class="panel push-control" data-customer-push
                     data-csrf-token="<?= customerOrderConfirmationEscape($_SESSION['customer_push_csrf']) ?>"
                     data-vapid-public-key="<?= customerOrderConfirmationEscape($pushPublicKey) ?>"
@@ -346,6 +391,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             const trackingFrame = document.getElementById('tracking-frame');
             const recenterMap = document.getElementById('order-recenter-map');
             const headerEstimatedArrival = document.getElementById('header-estimated-arrival');
+            const deliveryInstructionsPanel = document.getElementById('delivery-instructions-panel');
             const labels = {
                 pending_partner_acceptance: 'Finding a delivery partner',
                 assigned: 'Delivery partner assigned',
@@ -366,6 +412,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                 statusCopy.textContent = pending
                     ? 'We are waiting for a delivery partner to accept this route.'
                     : 'Live partner location and route updates are available.';
+                if (deliveryInstructionsPanel) {
+                    deliveryInstructionsPanel.hidden = ['delivered', 'cancelled'].includes(status);
+                }
                 partnerCard.hidden = pending;
                 if (pending) return;
                 partnerName.textContent = tracking.delivery_person_name || 'Delivery partner';
@@ -409,5 +458,6 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
     </script>
 <?php endif; ?>
 <script src="/cust/customer-push-notifications.js" defer></script>
+<script src="/Maps/assets/delivery-instructions.js" defer></script>
 </body>
 </html>

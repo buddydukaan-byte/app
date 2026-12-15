@@ -26,6 +26,10 @@
     const lastUpdated = document.getElementById('last-updated');
     const shareLocationButton = document.getElementById('share-location');
     const advanceStatusButton = document.getElementById('advance-status');
+    const deliveryInstructionsCard = document.getElementById('delivery-instructions-card');
+    const deliveryPartnerInstruction = document.getElementById('delivery-partner-instruction');
+    const shopInstructionsList = document.getElementById('shop-instructions-list');
+    const customerInstructionsPanel = document.querySelector('[data-delivery-instructions]');
 
     let data;
     try {
@@ -297,6 +301,36 @@
         if (statusChip) statusChip.dataset.status = tracking.status;
         setText('order-reference', `Order ${tracking.order_reference}`);
         renderStops(tracking);
+        if (mode === 'customer' && customerInstructionsPanel) {
+            customerInstructionsPanel.hidden = ['delivered', 'cancelled'].includes(tracking.status);
+        }
+        if (mode === 'driver' && deliveryInstructionsCard) {
+            const instructions = tracking.customer_instructions || {};
+            const partnerText = instructions.delivery_partner?.instruction || '';
+            const shopInstructions = instructions.shopkeeper || {};
+            const visibleShopInstructions = (tracking.stops || []).filter((stop) =>
+                stop.shop_id !== null && shopInstructions[stop.shop_id]?.instruction
+            );
+            const hasInstructions = partnerText !== '' || visibleShopInstructions.length > 0;
+            deliveryInstructionsCard.hidden = !hasInstructions;
+            if (deliveryPartnerInstruction) {
+                deliveryPartnerInstruction.textContent = partnerText;
+                deliveryPartnerInstruction.hidden = partnerText === '';
+            }
+            if (shopInstructionsList) {
+                shopInstructionsList.replaceChildren();
+                visibleShopInstructions.forEach((stop) => {
+                    const item = document.createElement('div');
+                    item.className = 'shop-instruction-item';
+                    const label = document.createElement('strong');
+                    label.textContent = `${stop.store_name} · Shopkeeper`;
+                    const text = document.createElement('p');
+                    text.textContent = shopInstructions[stop.shop_id].instruction;
+                    item.append(label, text);
+                    shopInstructionsList.append(item);
+                });
+            }
+        }
         if (driverName) {
             driverName.textContent = tracking.delivery_person_name || 'Waiting for assignment';
         }

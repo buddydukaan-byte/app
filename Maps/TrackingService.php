@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../src/Database.php';
 require_once __DIR__ . '/../src/CustomerPushNotifications.php';
+require_once __DIR__ . '/../src/DeliveryInstructionsService.php';
 
 final class TrackingService
 {
@@ -295,8 +296,13 @@ final class TrackingService
             static fn(array $tracking): int => (int)$tracking['id'],
             $assignments
         ));
+        $instructionsService = new DeliveryInstructionsService();
         foreach ($assignments as &$tracking) {
             $tracking['stops'] = $stops[(int)$tracking['id']] ?? [];
+            $tracking['customer_instructions'] = $instructionsService->forDriver(
+                (int)$tracking['id'],
+                $deliveryPersonId
+            );
         }
         unset($tracking);
 

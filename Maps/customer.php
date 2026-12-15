@@ -28,6 +28,7 @@ if ($tracking === null && !$loadFailed) {
 $initialData = mapsJsonForHtml(['tracking' => $tracking]);
 $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
 $isEmbed = ($_GET['embed'] ?? '') === '1';
+$mapsCsrfToken = mapsCsrfToken();
 ?>
 <!doctype html>
 <html lang="en">
@@ -59,10 +60,11 @@ $isEmbed = ($_GET['embed'] ?? '') === '1';
         data-api="/Maps/api/customer-tracking.php?id=<?= (int)$tracking['id'] ?>"
         data-route-api="/Maps/api/customer-tracking.php?id=<?= (int)$tracking['id'] ?>"
         data-google-key="<?= mapsEscape($googleMapsApiKey) ?>"
+        data-csrf="<?= mapsEscape($mapsCsrfToken) ?>"
         data-route-color="#111111"
         data-map-style="cart"
     >
-        <?php if (!$isEmbed): ?>
+        <?php if (!$isEmbed && !in_array($tracking['status'], ['delivered', 'cancelled'], true)): ?>
         <header class="tracking-header">
             <a class="brand" href="/cust/dashboard.php"><span class="brand-mark">B</span><span>BuddyDukaan <small>Order tracking</small></span></a>
             <div class="header-actions">
@@ -128,9 +130,42 @@ $isEmbed = ($_GET['embed'] ?? '') === '1';
                 </div>
             </section>
         </main>
+        <?php if (!$isEmbed): ?>
+        <section class="instruction-panel customer-instruction-panel" data-delivery-instructions
+            data-api="/Maps/api/delivery-instructions.php?id=<?= (int)$tracking['id'] ?>"
+            data-csrf="<?= mapsEscape($mapsCsrfToken) ?>">
+            <div class="panel-heading">
+                <p class="eyebrow">CUSTOMER NOTES</p>
+                <h2>Delivery instructions</h2>
+                <p class="muted">Send notes to the delivery partner and each pickup store.</p>
+            </div>
+            <form class="instruction-form" data-instruction-form data-recipient="delivery_partner">
+                <label for="map-delivery-partner-instruction">For the delivery partner</label>
+                <textarea id="map-delivery-partner-instruction" name="instruction" maxlength="500"
+                    placeholder="Example: Keep the order at the main gate and do not ring the bell."
+                    data-instruction-input required></textarea>
+                <button type="submit">Send to delivery partner</button>
+                <p class="instruction-status" data-instruction-status role="status" aria-live="polite"></p>
+            </form>
+            <?php foreach ($tracking['stops'] as $stop): ?>
+                <?php if ($stop['shop_id'] !== null): ?>
+                    <form class="instruction-form" data-instruction-form data-recipient="shopkeeper"
+                        data-shop-id="<?= (int)$stop['shop_id'] ?>">
+                        <label for="map-shop-instruction-<?= (int)$stop['shop_id'] ?>">For <?= mapsEscape($stop['store_name']) ?></label>
+                        <textarea id="map-shop-instruction-<?= (int)$stop['shop_id'] ?>" name="instruction" maxlength="500"
+                            placeholder="Example: The partner will collect this order and leave it at the main gate."
+                            data-instruction-input required></textarea>
+                        <button type="submit">Send to shopkeeper</button>
+                        <p class="instruction-status" data-instruction-status role="status" aria-live="polite"></p>
+                    </form>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </section>
+        <?php endif; ?>
     </div>
     <script id="tracking-initial" type="application/json"><?= $initialData ?></script>
     <script src="/Maps/assets/tracking.js" defer></script>
+    <script src="/Maps/assets/delivery-instructions.js" defer></script>
 <?php endif; ?>
 </body>
 </html>
