@@ -2,6 +2,7 @@
 session_start();
 
 require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/ShopPushNotifications.php';
 
 if (empty($_SESSION['customer_id'])) {
     header('Location: /cust/sign_in.php');
@@ -13,10 +14,25 @@ function customerOrderConfirmationEscape(string $value): string
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function customerOrderConfirmationStatusLabel(?string $status): string
+{
+    $labels = [
+        'pending_partner_acceptance' => 'Finding a delivery partner',
+        'assigned' => 'Delivery partner assigned',
+        'going_to_shop' => 'Partner is going to the shop',
+        'arrived_at_shop' => 'Partner arrived at the shop',
+        'collecting' => 'Partner is collecting your order',
+        'picked_up' => 'Order collected',
+        'in_transit' => 'On the way to you',
+        'delivered' => 'Delivered',
+        'cancelled' => 'Delivery cancelled',
+    ];
+    return $labels[$status ?? ''] ?? 'Finding a delivery partner';
+}
+
 $order = null;
-$items = [];
-$packagingChargesTotal = 0.0;
-$shopFees = [];
+$partnerImageUrl = '/images/delivery-partner-avatar.svg';
+$shopRoute = [];
 $pageError = '';
 $orderReference = isset($_GET['reference']) && is_string($_GET['reference'])
     ? trim($_GET['reference'])
@@ -26,12 +42,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
     try {
         $pdo = Database::getConnection();
         $statement = $pdo->prepare(
-            'SELECT orders.order_reference, orders.delivery_address, orders.subtotal,
-                    orders.delivery_fee, orders.handling_fee,
-                    orders.store_delivery_fees, orders.selected_store_surcharge,
-                    orders.platform_fee, orders.total,
-                    orders.payment_status, orders.created_at,
-                    person.full_name AS delivery_person_name
+            'SELECT orders.order_reference, orders.delivery_address,
+                    person.full_name AS delivery_person_name,
+                    person.phone AS delivery_person_phone
              FROM customer_orders AS orders
              LEFT JOIN delivery_persons AS person ON person.id = orders.delivery_person_id
              WHERE orders.order_reference = ? AND orders.customer_id = ?'
@@ -40,32 +53,64 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         $order = $statement->fetch(PDO::FETCH_ASSOC) ?: null;
 
         if ($order) {
-            $itemStatement = $pdo->prepare(
-                'SELECT product_name, shop_name, product_type, unit,
-                        quantity, unit_price, packaging_charge, line_total
-                 FROM customer_order_items
-                 WHERE order_id = (
-                     SELECT id FROM customer_orders WHERE order_reference = ?
-                 )
-                 ORDER BY id'
-            );
-            $itemStatement->execute([$orderReference]);
-            $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($items as $item) {
-                $packagingChargesTotal += (float)$item['packaging_charge'] * (int)$item['quantity'];
+            try {
+                $partnerImageStatement = $pdo->query(
+                    'SELECT profile_image_url
+                     FROM delivery_persons
+                     WHERE id = (
+                         SELECT delivery_person_id
+                         FROM customer_orders
+                         WHERE order_reference = ' . $pdo->quote($orderReference) . ')'
+                );
+                $partnerImageValue = $partnerImageStatement->fetchColumn();
+                $partnerImageStatement->closeCursor();
+                if (is_string($partnerImageValue)) {
+                    if (filter_var($partnerImageValue, FILTER_VALIDATE_URL) !== false) {
+                        $partnerImageUrl = $partnerImageValue;
+                    }
+                }
+            } catch (Throwable $partnerImageException) {
+                error_log('Delivery partner image could not be loaded: ' . $partnerImageException->getMessage());
             }
 
-            $feeStatement = $pdo->prepare(
-                'SELECT shop_name, store_delivery_fee, delivery_mode
-                 FROM customer_order_shop_allocations
-                 WHERE order_id = (
+            $order['tracking_id'] = null;
+            $order['tracking_status'] = null;
+            try {
+                $trackingStatement = $pdo->query(
+                    'SELECT id, status
+                     FROM delivery_tracking_sessions
+                     WHERE order_reference = ' . $pdo->quote($orderReference)
+                     . ' AND customer_id = ' . (int)$_SESSION['customer_id']
+                );
+                $tracking = $trackingStatement->fetch(PDO::FETCH_ASSOC) ?: null;
+                $trackingStatement->closeCursor();
+                if ($tracking) {
+                    $order['tracking_id'] = (int)$tracking['id'];
+                    $order['tracking_status'] = (string)$tracking['status'];
+                }
+            } catch (Throwable $trackingException) {
+                error_log('Customer tracking status could not be loaded: ' . $trackingException->getMessage());
+            }
+
+            $routeStatement = $pdo->prepare(
+                'SELECT allocation.shop_name, allocation.pickup_order
+                 FROM customer_order_shop_allocations AS allocation
+                 WHERE allocation.order_id = (
                      SELECT id FROM customer_orders WHERE order_reference = ?
                  )
-                 ORDER BY pickup_order'
+                   AND allocation.delivery_mode = \'buddydukaan\'
+                 ORDER BY allocation.pickup_order'
             );
-            $feeStatement->execute([$orderReference]);
-            $shopFees = $feeStatement->fetchAll(PDO::FETCH_ASSOC);
+            $routeStatement->execute([$orderReference]);
+            $shopRoute = $routeStatement->fetchAll(PDO::FETCH_ASSOC);
         }
+
+        if (empty($_SESSION['customer_push_csrf'])) {
+            $_SESSION['customer_push_csrf'] = bin2hex(random_bytes(32));
+        }
+        $pushStatus = ShopPushNotifications::configurationStatus();
+        $pushPublicKey = $pushStatus['configured'] ? ShopPushNotifications::publicKey() : '';
+        $pushIssues = implode(' ', $pushStatus['issues']);
     } catch (Throwable $exception) {
         error_log('Customer order confirmation could not be loaded: ' . $exception->getMessage());
         http_response_code(503);
@@ -73,116 +118,296 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
     }
 }
 ?>
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Order status | BuddyDukaan</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#17613a">
+    <title>Live order tracking | BuddyDukaan</title>
     <style>
         :root {
             color-scheme: light;
             font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
             --ink: #17211b;
             --muted: #647168;
-            --line: #e8eee9;
+            --line: #dce6de;
+            --canvas: #f4f7f4;
             --surface: #fff;
-            --canvas: #f6f8f5;
             --green: #187a45;
-            --green-dark: #116238;
-            --green-soft: #e9f5ed;
-            --orange: #e98135;
-            color: var(--ink);
-            background: var(--canvas);
+            --green-dark: #105d34;
+            --green-soft: #eaf5ed;
+            --orange: #d97706;
         }
         * { box-sizing: border-box; }
-        body { margin: 0; padding: 32px 16px; }
-        main { max-width: 720px; margin: 0 auto; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 26px rgba(22, 50, 31, .06); }
-        h1 { margin-top: 0; }
-        .notice { padding: 14px; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); line-height: 1.5; }
-        .warning { background: #fff6e8; color: #73521c; }
-        .muted { color: var(--muted); line-height: 1.5; }
-        .items { border-top: 1px solid var(--line); margin: 20px 0; }
-        .item { display: flex; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
-        .item span { display: block; margin-top: 4px; color: var(--muted); font-size: .9rem; }
-        .totals { display: grid; gap: 8px; margin: 20px 0; }
-        .total { display: flex; justify-content: space-between; gap: 16px; }
-        .total.grand { padding-top: 10px; border-top: 1px solid var(--line); font-size: 1.1rem; font-weight: 750; }
-        .button { display: inline-flex; margin-top: 8px; padding: 11px 16px; border-radius: 9px; background: var(--green); color: #fff; font-weight: 700; text-decoration: none; }
-        @media (max-width: 520px) { main { padding: 20px; } .item { flex-direction: column; gap: 6px; } }
+        body { margin: 0; color: var(--ink); background: var(--canvas); }
+        a { color: inherit; }
+        .page-shell { width: min(1120px, calc(100% - 32px)); margin: 32px auto; }
+        .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+        .header-actions { display: flex; align-items: center; gap: 10px; }
+        .page-header h1 { margin: 0 0 7px; font-size: clamp(1.75rem, 4vw, 2.35rem); letter-spacing: -.04em; }
+        .page-header h1 span { display: block; font-size: .72rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+        .page-header h1 strong { display: block; margin-top: 5px; color: var(--green-dark); font-size: clamp(1.35rem, 3vw, 1.9rem); }
+        .header-eta { display: flex; align-items: center; gap: 10px; }
+        .header-eta .heartbeat { width: 34px; height: 34px; flex: 0 0 34px; }
+        .header-eta-label { display: flex !important; align-items: center; gap: 9px; }
+        .page-header p { margin: 0; color: var(--muted); line-height: 1.5; }
+        .order-reference { display: inline-flex; padding: 7px 10px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: .78rem; font-weight: 800; white-space: nowrap; }
+        .notice { margin: 0 0 18px; padding: 13px 15px; border: 1px solid #cfe5d5; border-radius: 12px; background: var(--green-soft); color: var(--green-dark); line-height: 1.5; }
+        .notice.warning { border-color: #f1d9a7; background: #fff8e9; color: #75521b; }
+        .tracking-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: 0 16px 40px rgba(23, 53, 31, .08); }
+        .tracking-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 17px 19px; border-bottom: 1px solid var(--line); }
+        .tracking-card-heading h2 { margin: 0 0 4px; font-size: 1.08rem; }
+        .tracking-card-heading p { margin: 0; color: var(--muted); font-size: .84rem; }
+        .live-pill { display: inline-flex; align-items: center; gap: 8px; color: var(--green-dark); font-size: .78rem; font-weight: 800; }
+        .live-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #29a55b; box-shadow: 0 0 0 5px rgba(41, 165, 91, .12); }
+        .tracking-frame { display: block; width: 100%; height: clamp(430px, 54vw, 620px); border: 0; background: #edf2ed; }
+        .map-recenter { position: absolute; z-index: 4; top: 14px; right: 14px; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 1px solid #dce6de; border-radius: 50%; background: rgba(255, 255, 255, .96); color: var(--green-dark); box-shadow: 0 6px 18px rgba(23, 53, 31, .12); cursor: pointer; }
+        .map-recenter:hover { background: var(--green-soft); }
+        .map-recenter svg { width: 20px; height: 20px; }
+        .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 18px; margin-top: 18px; }
+        .panel { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: 0 8px 24px rgba(23, 53, 31, .045); }
+        .panel h2 { margin: 0 0 8px; font-size: 1.08rem; }
+        .panel p { margin: 0; color: var(--muted); line-height: 1.55; }
+        .status-panel { display: grid; grid-template-columns: 42px 1fr; gap: 13px; }
+        .heartbeat { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); }
+        .heartbeat::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #29a55b; box-shadow: 0 0 0 0 rgba(41, 165, 91, .35); animation: heartbeat 1.8s infinite; }
+        @keyframes heartbeat { 70% { box-shadow: 0 0 0 10px rgba(41, 165, 91, 0); } 100% { box-shadow: 0 0 0 0 rgba(41, 165, 91, 0); } }
+        .status-panel strong { display: block; margin-bottom: 5px; color: var(--green-dark); font-size: 1rem; }
+        .route-stops { display: grid; gap: 9px; margin: 16px 0 0; padding: 0; list-style: none; }
+        .route-stops li { display: flex; align-items: center; gap: 10px; color: #35443a; font-size: .86rem; }
+        .route-number { width: 27px; height: 27px; display: grid; place-items: center; flex: 0 0 27px; border-radius: 9px; background: #fff2df; color: #9a4f00; font-size: .76rem; font-weight: 850; }
+        .route-number.destination { background: #eaf0ff; color: #315da8; }
+        .partner-card[hidden] { display: none; }
+        .partner-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+        .partner-profile { display: flex; align-items: center; gap: 12px; }
+        .partner-photo { width: 58px; height: 58px; flex: 0 0 58px; border-radius: 50%; }
+        .partner-photo { object-fit: cover; border: 2px solid #fff; box-shadow: 0 0 0 2px #dce8df, 0 5px 16px rgba(23, 53, 31, .12); }
+        .partner-name { display: block; margin-bottom: 5px; font-size: 1.02rem; }
+        .verified-badge { display: inline-flex; margin-top: 10px; padding: 5px 9px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: .72rem; font-weight: 800; }
+        .call-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 15px; border: 1px solid #b7d7c1; border-radius: 12px; background: #f1faf4; color: var(--green-dark); font-size: .82rem; font-weight: 850; text-decoration: none; box-shadow: 0 4px 12px rgba(23, 53, 31, .06); }
+        .call-button::before { content: "☎"; font-size: 1rem; }
+        .call-button:hover { border-color: var(--green); background: var(--green); color: #fff; }
+        .address { margin-top: 12px !important; padding-top: 12px; border-top: 1px solid var(--line); }
+        .push-control p { margin-bottom: 10px; }
+        .push-control button { min-height: 40px; padding: 9px 13px; border: 0; border-radius: 9px; background: var(--green); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+        .push-control button[hidden] { display: none; }
+        .continue-link { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border: 1px solid rgba(24, 122, 69, .16); border-radius: 14px; background: linear-gradient(135deg, #187a45, #105d34); color: #fff; font-weight: 850; text-decoration: none; white-space: nowrap; box-shadow: 0 8px 22px rgba(24, 122, 69, .22); transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }
+        .continue-link::after { content: "→"; font-size: 1.05rem; transition: transform .18s ease; }
+        .continue-link:hover { filter: brightness(1.05); box-shadow: 0 11px 26px rgba(24, 122, 69, .28); transform: translateY(-1px); }
+        .continue-link:hover::after { transform: translateX(2px); }
+        .continue-link:focus-visible { outline: 3px solid rgba(24, 122, 69, .24); outline-offset: 3px; }
+        @media (max-width: 760px) {
+            .page-shell { width: min(100% - 20px, 1120px); margin: 20px auto; }
+            .page-header { flex-direction: column; gap: 10px; }
+            .header-actions { width: 100%; justify-content: space-between; }
+            .content-grid { grid-template-columns: 1fr; }
+            .tracking-frame { height: 520px; }
+        }
+        @media (max-width: 420px) {
+            .page-shell { width: calc(100% - 14px); margin-top: 14px; }
+            .page-header { align-items: stretch; flex-direction: row; flex-wrap: nowrap; gap: 10px; }
+            .page-header > div:first-child { min-width: 0; flex: 1 1 auto; }
+            .page-header h1 { font-size: 1.35rem; }
+            .page-header h1 strong { font-size: 1.12rem; }
+            .header-actions { width: auto; flex: 0 0 auto; align-items: flex-end; flex-direction: column; gap: 7px; }
+            .order-reference { font-size: .68rem; }
+            .continue-link { width: auto; min-height: 40px; padding: 8px 11px; font-size: .78rem; border-radius: 12px; }
+            .tracking-card-heading { align-items: flex-start; flex-direction: column; }
+            .tracking-frame { height: 470px; }
+            .panel { padding: 16px; }
+            .partner-top { flex-direction: column; }
+        }
     </style>
     <link rel="stylesheet" href="/cust/theme.css?v=4">
     <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
-<main>
+<main class="page-shell">
     <?php if ($pageError !== ''): ?>
-        <h1>Order status</h1>
-        <p class="notice warning"><?= customerOrderConfirmationEscape($pageError) ?></p>
+        <section class="notice warning" role="alert"><?= customerOrderConfirmationEscape($pageError) ?></section>
     <?php elseif (!$order): ?>
-        <h1>Order not found</h1>
-        <p class="muted">We couldn’t find that order for your account.</p>
+        <section class="notice warning" role="alert">We could not find that order for your account.</section>
     <?php else: ?>
-        <h1>Order placed</h1>
-        <p class="notice">
-            Order <strong><?= customerOrderConfirmationEscape($order['order_reference']) ?></strong>
-            has been placed.
-        </p>
-        <p class="notice warning">
-            No payment was collected. Payment is marked as not started and can be connected later.
-        </p>
-        <h2>Delivery destination</h2>
-        <p class="muted"><?= customerOrderConfirmationEscape($order['delivery_address']) ?></p>
-        <?php if ($order['delivery_person_name'] !== null): ?>
-            <p class="muted">Delivery partner: <?= customerOrderConfirmationEscape($order['delivery_person_name']) ?></p>
+        <header class="page-header">
+            <div>
+                <h1>
+                    <span class="header-eta-label"><i class="heartbeat" aria-hidden="true"></i>Estimated arrival</span>
+                    <span class="header-eta">
+                        <strong id="header-estimated-arrival"><?= $order['tracking_id'] === null ? 'Waiting for partner assignment' : 'Calculating route…' ?></strong>
+                    </span>
+                </h1>
+            </div>
+            <div class="header-actions">
+                <span class="order-reference">Order <?= customerOrderConfirmationEscape($order['order_reference']) ?></span>
+                <a class="continue-link" href="/category.php">Continue shopping</a>
+            </div>
+        </header>
+
+        <?php if ($order['tracking_id'] !== null): ?>
+            <section class="tracking-card" aria-labelledby="liveMapHeading">
+                <div class="tracking-card-heading">
+                    <div>
+                        <h2 id="liveMapHeading">Live pickup and delivery route</h2>
+                        <p>The map updates automatically as your order moves.</p>
+                    </div>
+                    <span class="live-pill">Live updates</span>
+                </div>
+                <div style="position: relative;">
+                    <iframe
+                        id="tracking-frame"
+                        class="tracking-frame"
+                        title="Live pickup and delivery map"
+                        src="/Maps/customer.php?id=<?= (int)$order['tracking_id'] ?>&amp;embed=1"
+                        loading="eager"
+                        allow="geolocation"
+                    ></iframe>
+                    <button id="order-recenter-map" class="map-recenter" type="button" aria-label="Recenter map" title="Recenter map">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+                        </svg>
+                    </button>
+                </div>
+            </section>
         <?php else: ?>
-            <p class="muted">All products in this order are handled by their shopkeepers.</p>
+            <section class="notice warning">The live map is temporarily unavailable. Your order details are still saved.</section>
         <?php endif; ?>
 
-        <div class="items">
-            <?php foreach ($items as $item): ?>
-                <div class="item">
-                    <div>
-                        <strong><?= customerOrderConfirmationEscape($item['product_name']) ?></strong>
-                        <span><?= customerOrderConfirmationEscape($item['shop_name']) ?> · <?= (int)$item['quantity'] ?> × ₹<?= number_format((float)$item['unit_price'], 2) ?>
-                            <?php if ((float)$item['packaging_charge'] > 0): ?>
-                                · Packaging ₹<?= number_format((float)$item['packaging_charge'], 2) ?> per unit
-                            <?php endif; ?>
-                        </span>
-                    </div>
-                    <strong>₹<?= number_format((float)$item['line_total'], 2) ?></strong>
-                </div>
-            <?php endforeach; ?>
-        </div>
-
-        <div class="totals">
-            <div class="total"><span>Products</span><span>₹<?= number_format((float)$order['subtotal'] - $packagingChargesTotal, 2) ?></span></div>
-            <?php if ($packagingChargesTotal > 0): ?>
-                <div class="total"><span>Packaging charges</span><span>₹<?= number_format($packagingChargesTotal, 2) ?></span></div>
-            <?php endif; ?>
-            <?php if ((float)$order['store_delivery_fees'] > 0): ?>
-                <div class="total"><span>Store delivery fees</span><span>₹<?= number_format((float)$order['store_delivery_fees'], 2) ?></span></div>
-                <?php foreach ($shopFees as $shopFee): ?>
-                    <?php if ((float)$shopFee['store_delivery_fee'] > 0): ?>
-                        <div class="total"><span><?= customerOrderConfirmationEscape($shopFee['shop_name']) ?>
-                            <?= $shopFee['delivery_mode'] === 'self_delivery' ? 'shop delivery' : 'delivery' ?></span>
-                            <span>₹<?= number_format((float)$shopFee['store_delivery_fee'], 2) ?></span>
-                        </div>
+        <div class="content-grid">
+            <section class="panel status-panel" aria-live="polite">
+                <span class="heartbeat" aria-hidden="true"></span>
+                <div>
+                    <strong id="tracking-status-title"><?= customerOrderConfirmationEscape(customerOrderConfirmationStatusLabel($order['tracking_status'])) ?></strong>
+                    <p id="tracking-status-copy">
+                        <?= $order['tracking_id'] === null || $order['tracking_status'] === 'pending_partner_acceptance'
+                            ? 'We are waiting for a delivery partner to accept this route.'
+                            : 'Live partner location and route updates are available.' ?>
+                    </p>
+                    <?php if ($shopRoute !== []): ?>
+                        <ol class="route-stops" aria-label="Pickup route">
+                            <?php foreach ($shopRoute as $shop): ?>
+                                <li><span class="route-number"><?= (int)$shop['pickup_order'] ?></span><?= customerOrderConfirmationEscape($shop['shop_name']) ?></li>
+                            <?php endforeach; ?>
+                            <li><span class="route-number destination">D</span>Your delivery address</li>
+                        </ol>
                     <?php endif; ?>
-                <?php endforeach; ?>
-            <?php endif; ?>
-            <div class="total"><span>Delivery</span><span>₹<?= number_format((float)$order['delivery_fee'], 2) ?></span></div>
-            <div class="total"><span>Handling</span><span>₹<?= number_format((float)$order['handling_fee'], 2) ?></span></div>
-            <?php if ((float)$order['selected_store_surcharge'] > 0): ?>
-                <div class="total"><span>Requested-store distance surcharge</span><span>₹<?= number_format((float)$order['selected_store_surcharge'], 2) ?></span></div>
-            <?php endif; ?>
-            <?php if ((float)$order['platform_fee'] > 0): ?>
-                <div class="total"><span>Other platform fee</span><span>₹<?= number_format((float)$order['platform_fee'], 2) ?></span></div>
-            <?php endif; ?>
-            <div class="total grand"><span>Order total</span><span>₹<?= number_format((float)$order['total'], 2) ?></span></div>
+                </div>
+            </section>
+
+            <aside>
+                <section
+                    id="partner-card"
+                    class="panel partner-card"
+                    <?= $order['tracking_id'] === null || $order['tracking_status'] === 'pending_partner_acceptance' ? 'hidden' : '' ?>
+                    aria-label="Delivery partner details"
+                >
+                    <div class="partner-top">
+                        <div class="partner-profile">
+                            <img class="partner-photo" src="<?= customerOrderConfirmationEscape($partnerImageUrl) ?>" alt="Delivery partner profile">
+                            <div>
+                                <strong id="partner-name" class="partner-name"><?= customerOrderConfirmationEscape($order['delivery_person_name'] ?? 'Delivery partner') ?></strong>
+                                <p id="partner-status"><?= customerOrderConfirmationEscape(customerOrderConfirmationStatusLabel($order['tracking_status'])) ?></p>
+                                <span class="verified-badge">Identity verified</span>
+                            </div>
+                        </div>
+                        <?php if ($order['delivery_person_phone'] !== null): ?>
+                            <a id="partner-call" class="call-button" href="tel:<?= customerOrderConfirmationEscape(preg_replace('/[^0-9+]/', '', (string)$order['delivery_person_phone'])) ?>">Call partner</a>
+                        <?php else: ?>
+                            <a id="partner-call" class="call-button" href="#" hidden>Call partner</a>
+                        <?php endif; ?>
+                    </div>
+                </section>
+
+                <section class="panel push-control" data-customer-push
+                    data-csrf-token="<?= customerOrderConfirmationEscape($_SESSION['customer_push_csrf']) ?>"
+                    data-vapid-public-key="<?= customerOrderConfirmationEscape($pushPublicKey) ?>"
+                    data-push-config-issues="<?= customerOrderConfirmationEscape($pushIssues) ?>">
+                    <h2>Delivery notifications</h2>
+                    <p data-customer-push-status role="status" aria-live="polite">Checking delivery notifications…</p>
+                    <button type="button" data-customer-push-enable hidden>Enable notifications</button>
+                </section>
+
+            </aside>
         </div>
     <?php endif; ?>
-    <a class="button" href="/category.php">Continue shopping</a>
 </main>
+<?php if ($order && $order['tracking_id'] !== null): ?>
+    <script>
+        (function () {
+            const trackingId = <?= (int)$order['tracking_id'] ?>;
+            const apiUrl = '/Maps/api/customer-tracking.php?id=' + trackingId;
+            const statusTitle = document.getElementById('tracking-status-title');
+            const statusCopy = document.getElementById('tracking-status-copy');
+            const partnerCard = document.getElementById('partner-card');
+            const partnerName = document.getElementById('partner-name');
+            const partnerStatus = document.getElementById('partner-status');
+            const partnerCall = document.getElementById('partner-call');
+            const trackingFrame = document.getElementById('tracking-frame');
+            const recenterMap = document.getElementById('order-recenter-map');
+            const headerEstimatedArrival = document.getElementById('header-estimated-arrival');
+            const labels = {
+                pending_partner_acceptance: 'Finding a delivery partner',
+                assigned: 'Delivery partner assigned',
+                going_to_shop: 'Partner is going to the shop',
+                arrived_at_shop: 'Partner arrived at the shop',
+                collecting: 'Partner is collecting your order',
+                picked_up: 'Order collected',
+                in_transit: 'On the way to you',
+                delivered: 'Delivered',
+                cancelled: 'Delivery cancelled'
+            };
+
+            function updateTracking(tracking) {
+                if (!tracking) return;
+                const status = String(tracking.status || 'pending_partner_acceptance');
+                const pending = status === 'pending_partner_acceptance';
+                statusTitle.textContent = labels[status] || labels.pending_partner_acceptance;
+                statusCopy.textContent = pending
+                    ? 'We are waiting for a delivery partner to accept this route.'
+                    : 'Live partner location and route updates are available.';
+                partnerCard.hidden = pending;
+                if (pending) return;
+                partnerName.textContent = tracking.delivery_person_name || 'Delivery partner';
+                partnerStatus.textContent = labels[status] || labels.assigned;
+                const phone = String(tracking.delivery_person_phone || '').replace(/[^0-9+]/g, '');
+                partnerCall.hidden = phone === '';
+                partnerCall.href = phone === '' ? '#' : 'tel:' + phone;
+            }
+
+            async function refreshTracking() {
+                try {
+                    const response = await fetch(apiUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+                    const result = await response.json();
+                    if (response.ok && result.tracking) updateTracking(result.tracking);
+                } catch (error) {
+                    console.warn('Live order status could not be refreshed:', error);
+                }
+
+            }
+
+            window.addEventListener('message', function (event) {
+                if (event.origin !== window.location.origin
+                    || event.source !== trackingFrame.contentWindow
+                    || !event.data
+                    || event.data.type !== 'buddydukaan:eta-update') {
+                    return;
+                }
+                const eta = event.data.eta || 'ETA unavailable';
+                headerEstimatedArrival.textContent = eta;
+            });
+
+            recenterMap?.addEventListener('click', function () {
+                trackingFrame.contentWindow?.postMessage({
+                    type: 'buddydukaan:recenter-map',
+                }, window.location.origin);
+            });
+
+            refreshTracking();
+            window.setInterval(refreshTracking, 5000);
+        }());
+    </script>
+<?php endif; ?>
+<script src="/cust/customer-push-notifications.js" defer></script>
 </body>
 </html>

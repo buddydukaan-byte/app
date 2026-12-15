@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../_common.php';
 require_once __DIR__ . '/../TrackingService.php';
+require_once __DIR__ . '/../RouteService.php';
 
 try {
     $customerId = mapsCustomerId();
@@ -14,9 +15,18 @@ try {
         mapsJsonResponse(['error' => 'Tracking record not found.'], 404);
     }
 
-    $tracking = (new TrackingService())->getForCustomer($trackingId, $customerId);
+    $trackingService = new TrackingService();
+    $tracking = $trackingService->getForCustomer($trackingId, $customerId);
     if ($tracking === null) {
         mapsJsonResponse(['error' => 'Tracking record not found.'], 404);
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $payload = mapsJsonBody();
+        if (($payload['action'] ?? null) !== 'route') {
+            mapsJsonResponse(['error' => 'Unknown tracking action.'], 400);
+        }
+        mapsJsonResponse(['route' => RouteService::compute($payload)]);
     }
 
     mapsJsonResponse(['tracking' => $tracking]);

@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/CustomerPushNotifications.php';
 
 final class TrackingService
 {
@@ -122,7 +123,10 @@ final class TrackingService
                         driver_heading_degrees, driver_speed_mps, location_updated_at
                  FROM delivery_tracking_sessions
                  WHERE delivery_person_id = ?
-                   AND status IN ('assigned', 'picked_up', 'in_transit')
+                   AND status IN (
+                       'assigned', 'going_to_shop', 'arrived_at_shop', 'collecting',
+                       'picked_up', 'in_transit'
+                   )
                    AND driver_latitude IS NOT NULL
                    AND location_updated_at >= NOW() - INTERVAL '2 minutes'
                  ORDER BY location_updated_at DESC, id DESC
@@ -188,7 +192,7 @@ final class TrackingService
             $event = $this->db->prepare(
                 "INSERT INTO delivery_tracking_events
                     (tracking_session_id, actor_type, from_status, to_status)
-                 VALUES (?, 'system', NULL, 'assigned')"
+                 VALUES (?, 'system', NULL, 'pending_partner_acceptance')"
             );
             $event->execute([$trackingId]);
             $event->closeCursor();
@@ -215,23 +219,42 @@ final class TrackingService
             return null;
         }
 
-        $statement = $this->db->prepare(
+        $statement = $this->db->query(
             'SELECT t.id, t.order_reference, t.status, t.delivery_address,
                     t.destination_latitude, t.destination_longitude,
                     t.driver_latitude, t.driver_longitude, t.driver_accuracy_meters,
                     t.driver_heading_degrees, t.driver_speed_mps, t.location_updated_at,
-                    t.updated_at, d.full_name AS delivery_person_name
+                    t.updated_at, d.full_name AS delivery_person_name, d.phone AS delivery_person_phone
              FROM delivery_tracking_sessions AS t
              JOIN delivery_persons AS d ON d.id = t.delivery_person_id
-             WHERE t.id = ? AND t.customer_id = ?'
+             WHERE t.id = ' . $trackingId . ' AND t.customer_id = ' . $customerId
         );
-        $statement->execute([$trackingId, $customerId]);
         $tracking = $statement->fetch();
 
         if (!$tracking) {
             return null;
         }
         $tracking = $this->normalizeCoordinates($tracking);
+        try {
+            $routeStatement = $this->db->query(
+                'SELECT optimized_route
+                 FROM customer_orders
+                 WHERE order_reference = ' . $this->db->quote((string)$tracking['order_reference'])
+            );
+            $routeSnapshot = $routeStatement->fetchColumn();
+            $routeStatement->closeCursor();
+            if (is_string($routeSnapshot)) {
+                $routeSnapshot = json_decode($routeSnapshot, true);
+            }
+            $tracking['optimized_route'] = is_array($routeSnapshot) ? $routeSnapshot : null;
+        } catch (Throwable $routeException) {
+            error_log('Customer route snapshot could not be loaded: ' . $routeException->getMessage());
+            $tracking['optimized_route'] = null;
+        }
+        if ($tracking['status'] === 'pending_partner_acceptance') {
+            $tracking['delivery_person_name'] = null;
+            $tracking['delivery_person_phone'] = null;
+        }
         $stops = $this->stopsForSessions([(int)$tracking['id']]);
         $tracking['stops'] = $stops[(int)$tracking['id']] ?? [];
 
@@ -240,22 +263,26 @@ final class TrackingService
 
     public function activeForDriver(int $deliveryPersonId): array
     {
-        $statement = $this->db->prepare(
+        $statement = $this->db->query(
             "SELECT tracking.id, tracking.order_reference, tracking.status, tracking.delivery_address,
                     tracking.destination_latitude, tracking.destination_longitude,
                     tracking.driver_latitude, tracking.driver_longitude,
                     tracking.driver_accuracy_meters, tracking.assigned_at,
                     tracking.driver_heading_degrees, tracking.driver_speed_mps,
                     tracking.location_updated_at,
-                    COALESCE(orders.driver_payout, 0) AS driver_payout
+                    COALESCE(orders.driver_payout, 0) AS driver_payout,
+                    orders.optimized_route
              FROM delivery_tracking_sessions AS tracking
              LEFT JOIN customer_orders AS orders
                ON orders.order_reference = tracking.order_reference
-             WHERE tracking.delivery_person_id = ?
-               AND tracking.status IN ('assigned', 'picked_up', 'in_transit')
+             WHERE tracking.delivery_person_id = " . $deliveryPersonId . "
+               AND tracking.status IN (
+                   'pending_partner_acceptance', 'assigned',
+                   'going_to_shop', 'arrived_at_shop', 'collecting',
+                   'picked_up', 'in_transit'
+               )
              ORDER BY tracking.assigned_at ASC, tracking.id ASC"
         );
-        $statement->execute([$deliveryPersonId]);
         $assignments = array_map(
             fn(array $tracking): array => $this->normalizeCoordinates($tracking),
             $statement->fetchAll(PDO::FETCH_ASSOC)
@@ -356,7 +383,10 @@ final class TrackingService
                 "SELECT id
                  FROM delivery_tracking_sessions
                  WHERE id = ? AND delivery_person_id = ?
-                   AND status IN ('assigned', 'picked_up', 'in_transit')
+                   AND status IN (
+                       'assigned', 'going_to_shop', 'arrived_at_shop', 'collecting',
+                       'picked_up', 'in_transit'
+                   )
                    AND (location_updated_at IS NULL
                         OR location_updated_at < NOW() - INTERVAL '5 seconds')
                  FOR UPDATE"
@@ -395,11 +425,18 @@ final class TrackingService
     public function updateStatus(int $trackingId, int $deliveryPersonId, string $nextStatus): void
     {
         $allowedTransitions = [
+            'pending_partner_acceptance' => 'assigned',
+            'assigned' => 'going_to_shop',
+            'going_to_shop' => 'arrived_at_shop',
+            'arrived_at_shop' => 'collecting',
             'picked_up' => 'in_transit',
             'in_transit' => 'delivered',
         ];
         if ($trackingId < 1 || $deliveryPersonId < 1
-            || !in_array($nextStatus, ['in_transit', 'delivered'], true)) {
+            || !in_array($nextStatus, [
+                'assigned', 'going_to_shop', 'arrived_at_shop', 'collecting',
+                'in_transit', 'delivered',
+            ], true)) {
             throw new InvalidArgumentException('Choose a valid delivery status.');
         }
 
@@ -419,7 +456,8 @@ final class TrackingService
 
             $update = $this->db->prepare(
                 'UPDATE delivery_tracking_sessions
-                 SET status = ?, delivered_at = CASE WHEN ? = \'delivered\' THEN NOW() ELSE NULL END,
+                 SET status = ?, accepted_at = CASE WHEN ? = \'assigned\' THEN NOW() ELSE accepted_at END,
+                     delivered_at = CASE WHEN ? = \'delivered\' THEN NOW() ELSE NULL END,
                      driver_latitude = CASE WHEN ? = \'delivered\' THEN NULL ELSE driver_latitude END,
                      driver_longitude = CASE WHEN ? = \'delivered\' THEN NULL ELSE driver_longitude END,
                      driver_accuracy_meters = CASE WHEN ? = \'delivered\' THEN NULL ELSE driver_accuracy_meters END,
@@ -430,6 +468,7 @@ final class TrackingService
                  WHERE id = ? AND delivery_person_id = ?'
             );
             $update->execute([
+                $nextStatus,
                 $nextStatus,
                 $nextStatus,
                 $nextStatus,
@@ -449,6 +488,20 @@ final class TrackingService
             );
             $event->execute([$trackingId, $currentStatus, $nextStatus]);
             $this->db->commit();
+
+            $trackingReference = $this->db->prepare(
+                'SELECT order_reference FROM delivery_tracking_sessions WHERE id = ?'
+            );
+            $trackingReference->execute([$trackingId]);
+            $orderReference = $trackingReference->fetchColumn();
+            $trackingReference->closeCursor();
+            if (is_string($orderReference) && $orderReference !== '') {
+                try {
+                    CustomerPushNotifications::sendTrackingUpdate($this->db, $orderReference, $nextStatus);
+                } catch (Throwable $notificationException) {
+                    error_log('Customer tracking push failed: ' . $notificationException->getMessage());
+                }
+            }
         } catch (Throwable $exception) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
@@ -467,7 +520,7 @@ final class TrackingService
         try {
             $session = $this->db->prepare(
                 "SELECT status FROM delivery_tracking_sessions
-                 WHERE id = ? AND delivery_person_id = ? AND status = 'assigned'
+                 WHERE id = ? AND delivery_person_id = ? AND status = 'collecting'
                  FOR UPDATE"
             );
             $session->execute([$trackingId, $deliveryPersonId]);
@@ -500,23 +553,38 @@ final class TrackingService
                  WHERE tracking_session_id = ? AND status = 'pending'"
             );
             $remaining->execute([$trackingId]);
-            if ((int)$remaining->fetchColumn() === 0) {
+            $completedAllStops = (int)$remaining->fetchColumn() === 0;
+            if ($completedAllStops) {
                 $update = $this->db->prepare(
                     "UPDATE delivery_tracking_sessions
                      SET status = 'picked_up', updated_at = NOW()
-                     WHERE id = ? AND status = 'assigned'"
+                     WHERE id = ? AND status = 'collecting'"
                 );
                 $update->execute([$trackingId]);
 
                 $event = $this->db->prepare(
                     "INSERT INTO delivery_tracking_events
                         (tracking_session_id, actor_type, from_status, to_status)
-                     VALUES (?, 'delivery_person', 'assigned', 'picked_up')"
+                     VALUES (?, 'delivery_person', 'collecting', 'picked_up')"
                 );
                 $event->execute([$trackingId]);
             }
 
             $this->db->commit();
+
+            $trackingReference = $this->db->prepare(
+                'SELECT order_reference FROM delivery_tracking_sessions WHERE id = ?'
+            );
+            $trackingReference->execute([$trackingId]);
+            $orderReference = $trackingReference->fetchColumn();
+            $trackingReference->closeCursor();
+            if ($completedAllStops && is_string($orderReference) && $orderReference !== '') {
+                try {
+                    CustomerPushNotifications::sendTrackingUpdate($this->db, $orderReference, 'picked_up');
+                } catch (Throwable $notificationException) {
+                    error_log('Customer tracking push failed: ' . $notificationException->getMessage());
+                }
+            }
         } catch (Throwable $exception) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
@@ -531,14 +599,13 @@ final class TrackingService
             return [];
         }
         $placeholders = implode(', ', array_fill(0, count($sessionIds), '?'));
-        $statement = $this->db->prepare(
+        $statement = $this->db->query(
             "SELECT id, tracking_session_id, stop_order, store_name, store_address,
                     latitude, longitude, status, completed_at
              FROM delivery_tracking_stops
-             WHERE tracking_session_id IN ({$placeholders})
+             WHERE tracking_session_id IN (" . implode(', ', $sessionIds) . ")
              ORDER BY tracking_session_id, stop_order"
         );
-        $statement->execute($sessionIds);
         $stopsBySession = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $stop) {
             $stop['id'] = (int)$stop['id'];
@@ -572,6 +639,15 @@ final class TrackingService
             'driver_speed_mps',
         ] as $field) {
             $tracking[$field] = $tracking[$field] === null ? null : (float)$tracking[$field];
+        }
+
+        if (array_key_exists('optimized_route', $tracking)) {
+            if (is_string($tracking['optimized_route'])) {
+                $tracking['optimized_route'] = json_decode($tracking['optimized_route'], true);
+            }
+            if (!is_array($tracking['optimized_route'])) {
+                $tracking['optimized_route'] = null;
+            }
         }
 
         return $tracking;

@@ -5,8 +5,11 @@
 
     const mode = app.dataset.mode;
     const apiUrl = app.dataset.api || '';
+    const routeApiUrl = app.dataset.routeApi || apiUrl;
     const apiKey = app.dataset.googleKey || '';
     const csrf = app.dataset.csrf || '';
+    const routeColor = app.dataset.routeColor || '#111111';
+    const cartMapStyle = app.dataset.mapStyle === 'cart';
     const messageElement = document.getElementById('map-message');
     const locationState = document.getElementById('location-state');
     const markerDetails = document.getElementById('marker-details');
@@ -19,6 +22,7 @@
     const statusChip = document.getElementById('status-chip');
     const orderReference = document.getElementById('order-reference');
     const driverName = document.getElementById('driver-name');
+    const driverCall = document.getElementById('driver-call');
     const lastUpdated = document.getElementById('last-updated');
     const shareLocationButton = document.getElementById('share-location');
     const advanceStatusButton = document.getElementById('advance-status');
@@ -33,8 +37,7 @@
 
     let map;
     let trafficLayer;
-    let directionsService;
-    let directionsRenderer;
+    let routePolyline;
     let currentTracking = null;
     let assignments = Array.isArray(data.assignments) ? data.assignments : [];
     let trafficVisible = true;
@@ -44,12 +47,15 @@
     let routeRequestId = 0;
     let routeTimer = null;
     let refreshTimer = null;
+    let scooterImagePromise = null;
+    const scooterIconCache = new Map();
+    const scooterIconRequestIds = new WeakMap();
     const markers = {};
     const infoWindow = { instance: null };
     const markerCopy = {
         driver: { title: 'Delivery person', color: '#187a45', glyph: 'D' },
-        store: { title: 'Pickup store', color: '#e58136', glyph: 'S' },
-        destination: { title: 'Delivery address', color: '#4b6fca', glyph: 'A' },
+        store: { title: 'Pickup store', color: cartMapStyle ? '#111111' : '#e58136', glyph: 'S' },
+        destination: { title: 'Delivery address', color: cartMapStyle ? '#4b6fca' : '#4b6fca', glyph: 'A' },
     };
 
     function showMessage(message) {
@@ -68,6 +74,7 @@
     }
 
     function statusLabel(status) {
+        if (status === 'pending_partner_acceptance') return 'Awaiting partner acceptance';
         return String(status || 'assigned').replace(/_/g, ' ');
     }
 
@@ -105,24 +112,40 @@
     function createMarker(kind, markerPosition, tracking) {
         const copy = markerInfo(kind, tracking);
         if (!copy) return;
+        const icon = kind === 'driver'
+            ? {
+                url: '/images/delivery-scooter.png',
+                scaledSize: new google.maps.Size(58, 58),
+                anchor: new google.maps.Point(29, 29),
+            }
+            : {
+                path: google.maps.SymbolPath.CIRCLE,
+                fillColor: copy.color,
+                fillOpacity: 1,
+                strokeColor: '#ffffff',
+                strokeWeight: kind.startsWith('pickup-') ? 4 : 3,
+                scale: kind.startsWith('pickup-') ? 14 : kind === 'destination' ? 12 : 9,
+            };
         const marker = new google.maps.Marker({
             map,
             position: markerPosition,
             title: copy.title,
             clickable: true,
-            icon: {
-                path: google.maps.SymbolPath.CIRCLE,
-                fillColor: copy.color,
-                fillOpacity: 1,
-                strokeColor: '#ffffff',
-                strokeWeight: 3,
-                scale: kind === 'driver' ? 10 : 9,
-            },
-            label: { text: copy.glyph, color: '#ffffff', fontSize: '10px', fontWeight: '700' },
-            zIndex: kind === 'driver' ? 10 : 5,
+            icon,
+            label: kind === 'driver'
+                ? null
+                : { text: copy.glyph, color: '#ffffff', fontSize: '10px', fontWeight: '700' },
+            zIndex: kind === 'destination'
+                ? 20
+                : kind === 'driver'
+                    ? 10
+                    : kind.startsWith('pickup-')
+                        ? 7
+                        : 5,
         });
         marker.addListener('click', () => showMarkerDetails(kind, currentTracking || tracking));
         markers[kind] = marker;
+        if (kind === 'driver') updateDriverMarkerIcon(marker, tracking.driver_heading_degrees);
     }
 
     function showMarkerDetails(kind, tracking) {
@@ -137,9 +160,11 @@
                 ? tracking.delivery_address
                 : tracking.delivery_person_name || 'Your delivery person';
         const detail = kind === 'driver'
-            ? tracking.location_updated_at
-                ? `Last location update: ${formatTimestamp(tracking.location_updated_at)}`
-                : 'Waiting for the first location update.'
+            ? `${tracking.delivery_person_name || 'Your delivery person'}`
+                + (tracking.delivery_person_phone ? ` · ${tracking.delivery_person_phone}` : '')
+                + (tracking.location_updated_at
+                    ? ` · Last location update: ${formatTimestamp(tracking.location_updated_at)}`
+                    : ' · Waiting for the first location update.')
             : address;
 
         if (markerDetails) {
@@ -172,11 +197,73 @@
         markers[kind].setMap(map);
         markers[kind].setPosition(markerPosition);
         markers[kind].setTitle(copy.title);
-        markers[kind].setLabel({
-            text: copy.glyph,
-            color: '#ffffff',
-            fontSize: '10px',
-            fontWeight: '700',
+        markers[kind].setLabel(kind === 'driver'
+            ? null
+            : {
+                text: copy.glyph,
+                color: '#ffffff',
+                fontSize: '10px',
+                fontWeight: '700',
+            });
+        if (kind === 'driver') {
+            updateDriverMarkerIcon(markers[kind], tracking.driver_heading_degrees);
+        }
+    }
+
+    function loadScooterImage() {
+        if (scooterImagePromise) return scooterImagePromise;
+        scooterImagePromise = new Promise(function (resolve, reject) {
+            const image = new Image();
+            image.onload = function () {
+                resolve(image);
+            };
+            image.onerror = function () {
+                reject(new Error('The delivery scooter marker could not be loaded.'));
+            };
+            image.src = '/images/delivery-scooter.png';
+        });
+        return scooterImagePromise;
+    }
+
+    function scooterHeading(heading) {
+        const value = Number(heading);
+        if (!Number.isFinite(value)) return 90;
+        return ((value % 360) + 360) % 360;
+    }
+
+    async function createScooterIcon(heading) {
+        const direction = scooterHeading(heading);
+        const cacheKey = String(Math.round(direction));
+        if (scooterIconCache.has(cacheKey)) return scooterIconCache.get(cacheKey);
+
+        const image = await loadScooterImage();
+        const canvas = document.createElement('canvas');
+        canvas.width = 58;
+        canvas.height = 58;
+        const context = canvas.getContext('2d');
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.translate(29, 29);
+        context.rotate((direction - 90) * Math.PI / 180);
+        context.drawImage(image, -29, -29, 58, 58);
+        context.setTransform(1, 0, 0, 1, 0, 0);
+
+        const icon = canvas.toDataURL('image/png');
+        scooterIconCache.set(cacheKey, icon);
+        return icon;
+    }
+
+    function updateDriverMarkerIcon(marker, heading) {
+        const requestId = (scooterIconRequestIds.get(marker) || 0) + 1;
+        scooterIconRequestIds.set(marker, requestId);
+        createScooterIcon(heading).then(function (icon) {
+            if (scooterIconRequestIds.get(marker) !== requestId) return;
+            marker.setIcon({
+                url: icon,
+                scaledSize: new google.maps.Size(58, 58),
+                anchor: new google.maps.Point(29, 29),
+            });
+        }).catch(function (error) {
+            console.warn('Delivery scooter marker could not be rotated:', error);
         });
     }
 
@@ -213,6 +300,11 @@
         if (driverName) {
             driverName.textContent = tracking.delivery_person_name || 'Waiting for assignment';
         }
+        if (driverCall) {
+            const phone = String(tracking.delivery_person_phone || '').replace(/[^0-9+]/g, '');
+            driverCall.hidden = phone === '';
+            driverCall.href = phone === '' ? '#' : `tel:${phone}`;
+        }
         if (lastUpdated) {
             lastUpdated.textContent = tracking.location_updated_at
                 ? `Updated ${formatTimestamp(tracking.location_updated_at)}`
@@ -235,6 +327,12 @@
         }
 
         updateStatusAction(tracking);
+        if (shareLocationButton) {
+            shareLocationButton.hidden = tracking.status === 'pending_partner_acceptance';
+        }
+        if (locationState && mode === 'driver' && tracking.status === 'pending_partner_acceptance') {
+            locationState.textContent = 'Accept this delivery request before sharing your location.';
+        }
 
         if (!map) return;
         const destination = destinationPosition(tracking);
@@ -253,9 +351,13 @@
         updateMarker('destination', destination, tracking);
         updateMarker('driver', driver, tracking);
         if (tracking.status === 'delivered' || tracking.status === 'cancelled') {
-            if (directionsRenderer) directionsRenderer.setMap(null);
+            if (routePolyline) routePolyline.setMap(null);
             if (etaValue) etaValue.textContent = tracking.status === 'delivered' ? 'Delivered' : 'Cancelled';
             if (distanceValue) distanceValue.textContent = '';
+            publishCustomerEta(
+                tracking.status === 'delivered' ? 'Delivered' : 'Cancelled',
+                ''
+            );
             if (locationState && mode === 'customer') {
                 locationState.textContent = tracking.status === 'delivered'
                     ? 'Delivery completed. Live location sharing has stopped.'
@@ -264,7 +366,7 @@
             fitMap();
             return;
         }
-        if (directionsRenderer) directionsRenderer.setMap(map);
+        if (routePolyline) routePolyline.setMap(map);
         const routeRequest = currentRouteRequest(tracking);
         const newSignature = JSON.stringify({
             status: tracking.status,
@@ -339,7 +441,13 @@
         const destination = destinationPosition(tracking);
         const driver = driverPosition(tracking);
         const pendingStops = (tracking.stops || []).filter((stop) => stop.status === 'pending');
-        if (tracking.status === 'assigned' && pendingStops.length > 0) {
+        if (
+            [
+                'pending_partner_acceptance', 'assigned',
+                'going_to_shop', 'arrived_at_shop', 'collecting'
+            ].includes(tracking.status)
+            && pendingStops.length > 0
+        ) {
             const origin = driver
                 ? driver
                 : position(pendingStops[0].latitude, pendingStops[0].longitude);
@@ -364,10 +472,14 @@
     function updateStatusAction(tracking) {
         if (!advanceStatusButton) return;
         const actions = {
+            pending_partner_acceptance: ['status', 'assigned', 'Accept delivery request'],
+            assigned: ['status', 'going_to_shop', 'Head to shop'],
+            going_to_shop: ['status', 'arrived_at_shop', 'Arrived at shop'],
+            arrived_at_shop: ['status', 'collecting', 'Start collecting'],
             picked_up: ['status', 'in_transit', 'Start delivery'],
             in_transit: ['status', 'delivered', 'Mark delivered'],
         };
-        const nextPickup = tracking.status === 'assigned'
+        const nextPickup = tracking.status === 'collecting'
             ? (tracking.stops || []).find((stop) => stop.status === 'pending')
             : null;
         const action = nextPickup
@@ -388,97 +500,190 @@
     }
 
     function formatArrival(seconds) {
-        const date = new Date(Date.now() + seconds * 1000);
-        return `Arrives ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+        const base = Date.now() + seconds * 1000;
+        const early = new Date(base - 3 * 60 * 1000);
+        const late = new Date(base + 5 * 60 * 1000);
+        const time = (date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        return `Arrives ${time(early)}–${time(late)}`;
+    }
+
+    function publishCustomerEta(eta, distance) {
+        if (mode !== 'customer' || window.parent === window) return;
+        window.parent.postMessage({
+            type: 'buddydukaan:eta-update',
+            eta: eta || '',
+            distance: distance || '',
+        }, window.location.origin);
     }
 
     function routeStatusMessage(status) {
         const messages = {
-            ZERO_RESULTS: 'No driving route is available for these locations.',
             NOT_FOUND: 'A pickup or delivery location could not be found.',
-            REQUEST_DENIED: 'Google routing was denied. Check the Maps API key and enable Directions API.',
-            OVER_QUERY_LIMIT: 'Route requests are temporarily limited. Try again shortly.',
-            MAX_ROUTE_LENGTH_EXCEEDED: 'The route is too long to calculate.',
+            PERMISSION_DENIED: 'Google Routes API access was denied. Check the API key and Routes API enablement.',
+            RESOURCE_EXHAUSTED: 'Route requests are temporarily limited. Try again shortly.',
+            INVALID_ARGUMENT: 'The route request contains an invalid location.',
         };
-        return messages[status] || `Could not calculate route (${status}).`;
+        return messages[status] || `Could not calculate route (${status || 'unknown error'}).`;
     }
 
-    function drawRoute(routeRequest) {
-        if (!routeRequest.origin || !routeRequest.destination || !directionsService || !directionsRenderer) {
+    function durationSeconds(value) {
+        if (typeof value !== 'string') return 0;
+        const match = value.match(/^(\d+(?:\.\d+)?)s$/);
+        return match ? Number(match[1]) : 0;
+    }
+
+    function decodePolyline(encoded) {
+        let index = 0;
+        let latitude = 0;
+        let longitude = 0;
+        const path = [];
+        while (index < encoded.length) {
+            let result = 0;
+            let shift = 0;
+            let byte;
+            do {
+                byte = encoded.charCodeAt(index++) - 63;
+                result |= (byte & 0x1f) << shift;
+                shift += 5;
+            } while (byte >= 0x20);
+            latitude += (result & 1) ? ~(result >> 1) : result >> 1;
+            result = 0;
+            shift = 0;
+            do {
+                byte = encoded.charCodeAt(index++) - 63;
+                result |= (byte & 0x1f) << shift;
+                shift += 5;
+            } while (byte >= 0x20);
+            longitude += (result & 1) ? ~(result >> 1) : result >> 1;
+            path.push({ lat: latitude / 1e5, lng: longitude / 1e5 });
+        }
+        return path;
+    }
+
+    function routesLocation(point) {
+        return {
+            location: {
+                latLng: {
+                    latitude: point.lat,
+                    longitude: point.lng,
+                },
+            },
+        };
+    }
+
+    async function drawRoute(routeRequest) {
+        if (!routeRequest.origin || !routeRequest.destination || !map) {
             if (etaValue) etaValue.textContent = 'Route unavailable';
             if (distanceValue) distanceValue.textContent = '';
             return;
         }
 
         const requestId = ++routeRequestId;
-        directionsService.route({
-            origin: routeRequest.origin,
-            destination: routeRequest.destination,
-            waypoints: routeRequest.waypoints,
-            optimizeWaypoints: false,
-            travelMode: google.maps.TravelMode.DRIVING,
-            drivingOptions: {
-                departureTime: new Date(),
-                trafficModel: google.maps.TrafficModel.BEST_GUESS,
-            },
-        }, (result, status) => {
+        const savedRoute = currentTracking
+            && currentTracking.optimized_route
+            && typeof currentTracking.optimized_route.polyline === 'string'
+            ? currentTracking.optimized_route.polyline
+            : '';
+        const savedPoints = currentTracking
+            && currentTracking.optimized_route
+            && Array.isArray(currentTracking.optimized_route.points)
+            ? currentTracking.optimized_route.points
+            : [];
+        const savedPath = savedRoute
+            ? decodePolyline(savedRoute)
+            : savedPoints.map(function (point) {
+                return position(point.latitude, point.longitude);
+            }).filter(Boolean);
+        if (savedPath.length > 1) {
+            if (routePolyline) routePolyline.setMap(null);
+            routePolyline = new google.maps.Polyline({
+                map,
+                path: savedPath,
+                geodesic: true,
+                strokeColor: routeColor,
+                strokeOpacity: .9,
+                strokeWeight: 5,
+            });
+        }
+        try {
+            const routePayload = {
+                action: 'route',
+                origin: routesLocation(routeRequest.origin),
+                destination: routesLocation(routeRequest.destination),
+                intermediates: routeRequest.waypoints.map((waypoint) => routesLocation(waypoint.location)),
+                tracking_id: currentTracking ? currentTracking.id : null,
+            };
+            if (mode === 'driver') routePayload.csrf = csrf;
+            const routeResponse = await requestJson(routeApiUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(routePayload),
+            });
+            const result = routeResponse;
             if (requestId !== routeRequestId) return;
-            if (status !== 'OK' || !result || !result.routes || !result.routes[0]) {
+            if (!result.route) {
                 if (etaValue) etaValue.textContent = 'Route unavailable';
                 if (distanceValue) distanceValue.textContent = '';
-                if (locationState) locationState.textContent = routeStatusMessage(status);
+                publishCustomerEta('Route unavailable', '');
+                if (locationState) locationState.textContent = 'Google route calculation is temporarily unavailable.';
                 return;
             }
 
-            const route = result.routes[0];
-            const legs = route.legs || [];
-            if (legs.length === 0) {
-                if (locationState) locationState.textContent = 'Google returned a route without trip details.';
-                return;
-            }
-
-            const standardDuration = legs.reduce(
-                (total, leg) => total + Number(leg.duration && leg.duration.value || 0),
-                0
-            );
-            const trafficDuration = legs.reduce(
-                (total, leg) => total + Number(
-                    leg.duration_in_traffic && leg.duration_in_traffic.value
-                    || leg.duration && leg.duration.value
-                    || 0
-                ),
-                0
-            );
-            const distanceMeters = legs.reduce(
-                (total, leg) => total + Number(leg.distance && leg.distance.value || 0),
-                0
-            );
+            const route = result.route;
+            const standardDuration = durationSeconds(route.staticDuration);
+            const trafficDuration = durationSeconds(route.duration);
+            const distanceMeters = Number(route.distanceMeters || 0);
+            const driverSpeed = currentTracking && Number(currentTracking.driver_speed_mps);
+            const speedEstimate = Number.isFinite(driverSpeed)
+                && driverSpeed > 1.5
+                && distanceMeters > 0
+                ? distanceMeters / driverSpeed
+                : null;
+            const estimatedDuration = speedEstimate === null
+                ? trafficDuration
+                : Math.round((trafficDuration + speedEstimate) / 2);
             const delayRatio = standardDuration > 0 ? trafficDuration / standardDuration : 1;
-            const routeColor = delayRatio >= 1.4 ? '#c7473c' : delayRatio >= 1.15 ? '#e58136' : '#187a45';
-            directionsRenderer.setOptions({
-                polylineOptions: {
-                    strokeColor: routeColor,
-                    strokeOpacity: .88,
-                    strokeWeight: 6,
-                },
+            if (routePolyline) routePolyline.setMap(null);
+            routePolyline = new google.maps.Polyline({
+                map,
+                path: savedPath.length > 1
+                    ? savedPath
+                    : decodePolyline(route.polyline && route.polyline.encodedPolyline || ''),
+                geodesic: true,
+                strokeColor: routeColor,
+                strokeOpacity: .9,
+                strokeWeight: 5,
             });
-            directionsRenderer.setDirections(result);
             const awaitingDriver = currentTracking
                 && currentTracking.status === 'assigned'
                 && !currentTracking.location_updated_at;
-            if (etaValue) etaValue.textContent = awaitingDriver
+            const etaText = awaitingDriver
                 ? 'Awaiting driver location'
-                : trafficDuration > 0 ? formatArrival(trafficDuration) : 'ETA unavailable';
+                : estimatedDuration > 0 ? formatArrival(estimatedDuration) : 'ETA unavailable';
+            if (etaValue) etaValue.textContent = etaText;
             if (distanceValue) {
                 const kilometers = distanceMeters / 1000;
                 distanceValue.textContent = kilometers > 0 ? `${kilometers.toFixed(1)} km` : '';
             }
+            publishCustomerEta(etaText, distanceValue ? distanceValue.textContent : '');
             if (mode === 'driver' && locationState && locationWatchId === null) {
                 locationState.textContent = 'Route ready. Start location sharing when you are ready.';
             } else if (mode === 'customer' && locationState && !currentTracking.location_updated_at) {
                 locationState.textContent = 'Waiting for the delivery person to share a location.';
+            } else if (mode === 'customer' && locationState && delayRatio >= 1.15) {
+                locationState.textContent = delayRatio >= 1.4
+                    ? 'Heavy traffic is affecting the route. ETA has been updated.'
+                    : 'Traffic may affect your delivery time. ETA has been updated.';
             }
-        });
+        } catch (error) {
+            if (requestId !== routeRequestId) return;
+            if (etaValue) etaValue.textContent = 'Route unavailable';
+            if (distanceValue) distanceValue.textContent = '';
+            publishCustomerEta('Route unavailable', '');
+            if (locationState) locationState.textContent = 'The Google Routes API request failed. Try again shortly.';
+        }
     }
 
     function fitMap() {
@@ -508,13 +713,18 @@
         }
 
         map = new google.maps.Map(trackingMap, {
-            center: { lat: 20.5937, lng: 78.9629 },
-            zoom: 5,
-            disableDefaultUI: true,
+            center: cartMapStyle && data.tracking
+                ? destinationPosition(data.tracking) || { lat: 20.5937, lng: 78.9629 }
+                : { lat: 20.5937, lng: 78.9629 },
+            zoom: cartMapStyle ? 11 : 5,
+            disableDefaultUI: cartMapStyle ? false : true,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: cartMapStyle,
             clickableIcons: false,
             gestureHandling: 'greedy',
             backgroundColor: '#edf2ed',
-            styles: [
+            styles: cartMapStyle ? [] : [
                 { featureType: 'poi', stylers: [{ visibility: 'off' }] },
                 { featureType: 'transit', stylers: [{ visibility: 'off' }] },
                 { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#eef3ed' }] },
@@ -525,20 +735,20 @@
         });
         trafficLayer = new google.maps.TrafficLayer();
         if (trafficVisible) trafficLayer.setMap(map);
-        directionsService = new google.maps.DirectionsService();
-        directionsRenderer = new google.maps.DirectionsRenderer({
-            map,
-            suppressMarkers: true,
-            suppressInfoWindows: true,
-            preserveViewport: true,
-            polylineOptions: { strokeColor: '#187a45', strokeOpacity: .88, strokeWeight: 6 },
-        });
         infoWindow.instance = new google.maps.InfoWindow();
         hideMessage();
 
         document.getElementById('zoom-in')?.addEventListener('click', () => map.setZoom(map.getZoom() + 1));
         document.getElementById('zoom-out')?.addEventListener('click', () => map.setZoom(map.getZoom() - 1));
         document.getElementById('recenter-map')?.addEventListener('click', fitMap);
+        window.addEventListener('message', function (event) {
+            if (event.origin !== window.location.origin
+                || !event.data
+                || event.data.type !== 'buddydukaan:recenter-map') {
+                return;
+            }
+            fitMap();
+        });
         trafficButton?.addEventListener('click', () => {
             trafficVisible = !trafficVisible;
             trafficLayer.setMap(trafficVisible ? map : null);
@@ -549,13 +759,13 @@
 
         if (mode === 'customer') {
             updateTrip(data.tracking, true);
-            refreshTimer = window.setInterval(refreshCustomerTracking, 10000);
+            refreshTimer = window.setInterval(refreshCustomerTracking, 5000);
         } else {
             populateAssignments(assignments);
             refreshTimer = window.setInterval(refreshDriverAssignments, 15000);
         }
         routeTimer = window.setInterval(() => {
-            if (!directionsService || !currentTracking
+            if (!map || !currentTracking
                 || ['delivered', 'cancelled'].includes(currentTracking.status)) return;
             drawRoute(currentRouteRequest(currentTracking));
         }, 60000);
@@ -665,7 +875,10 @@
             lastLocationSentAt = now;
             const coordinates = positionResult.coords;
             const activeAssignments = assignments.filter((assignment) =>
-                ['assigned', 'picked_up', 'in_transit'].includes(assignment.status)
+                [
+                    'assigned', 'going_to_shop', 'arrived_at_shop', 'collecting',
+                    'picked_up', 'in_transit'
+                ].includes(assignment.status)
             );
             if (activeAssignments.length === 0) {
                 stopLocationSharing('No active delivery assignment.');
@@ -750,7 +963,7 @@
     function loadGoogleMaps() {
         if (!apiKey) {
             if (etaValue) etaValue.textContent = 'Configure Maps API key';
-            showMessage('Add GOOGLE_MAPS_API_KEY to the server environment and enable Maps JavaScript API and Directions API. Restrict the key by website referrer.');
+            showMessage('Add GOOGLE_MAPS_API_KEY to the server environment and enable Maps JavaScript API and Routes API. Restrict the key by website referrer.');
             return;
         }
         if (window.google && window.google.maps) {

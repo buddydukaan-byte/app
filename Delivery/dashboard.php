@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../src/DeliveryAuth.php';
 require_once __DIR__ . '/_layout.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
+require_once __DIR__ . '/../Maps/_common.php';
 
 DeliveryAuth::startSession();
 $auth = new DeliveryAuth();
@@ -13,8 +14,10 @@ if (!$person) {
 
 $dashboardData = null;
 $dashboardError = '';
+$trackingCsrf = '';
 try {
     $dashboardData = (new TrackingService())->dashboardDataForDriver((int)$person['id']);
+    $trackingCsrf = mapsCsrfToken();
 } catch (Throwable $exception) {
     error_log('Delivery dashboard data could not be loaded: ' . $exception->getMessage());
     http_response_code(503);
@@ -35,6 +38,12 @@ deliveryPortalStart('Dashboard', $auth, $person);
     .summary-card strong { display: block; margin-top: 5px; font-size: 1.65rem; }
     .assignment-list { display: grid; gap: 14px; }
     .assignment-card { padding: 20px; border: 1px solid #e1e9e2; border-radius: 12px; }
+    .assignment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+    .assignment-actions .button { margin: 0; }
+    .accept-button { border: 0; background: #187a45; color: #fff; }
+    .accept-button:hover { background: #105d34; }
+    .accept-button:disabled { opacity: .65; cursor: wait; }
+    .accept-status { color: #647168; font-size: .82rem; }
     .assignment-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .assignment-heading h3 { margin: 0 0 5px; font-size: 1.05rem; }
     .assignment-heading p { margin: 0; font-size: .88rem; }
@@ -113,12 +122,20 @@ deliveryPortalStart('Dashboard', $auth, $person);
                         <?php foreach ($dashboardData['active_assignments'] as $assignment): ?>
                             <?php
                             $statusLabels = [
+                                'pending_partner_acceptance' => 'Waiting for your acceptance',
                                 'assigned' => 'Pickup in progress',
+                                'going_to_shop' => 'Going to shop',
+                                'arrived_at_shop' => 'Arrived at shop',
+                                'collecting' => 'Collecting order',
                                 'picked_up' => 'Picked up',
                                 'in_transit' => 'On the way',
                             ];
                             $statusSteps = [
+                                'pending_partner_acceptance' => 0,
                                 'assigned' => 0,
+                                'going_to_shop' => 0,
+                                'arrived_at_shop' => 0,
+                                'collecting' => 0,
                                 'picked_up' => 1,
                                 'in_transit' => 2,
                                 'delivered' => 3,
@@ -140,7 +157,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
                             }
                             $assignedTimestamp = strtotime((string)$assignment['assigned_at']);
                             ?>
-                            <article class="assignment-card">
+                            <article class="assignment-card" data-tracking-assignment="<?= (int)$assignment['id'] ?>">
                                 <div class="assignment-heading">
                                     <div>
                                         <h3>Order <?= DeliveryAuth::escape($assignment['order_reference']) ?></h3>
@@ -182,7 +199,18 @@ deliveryPortalStart('Dashboard', $auth, $person);
                                     </ul>
                                 <?php endif; ?>
 
-                                <a class="button" href="tracking.php">Continue delivery</a>
+                                <div class="assignment-actions">
+                                    <?php if ($assignment['status'] === 'pending_partner_acceptance'): ?>
+                                        <button
+                                            type="button"
+                                            class="button accept-button"
+                                            data-accept-delivery="<?= (int)$assignment['id'] ?>"
+                                        >Accept delivery request</button>
+                                    <?php else: ?>
+                                        <a class="button" href="tracking.php">Continue delivery</a>
+                                    <?php endif; ?>
+                                    <span class="accept-status" role="status" aria-live="polite"></span>
+                                </div>
                             </article>
                         <?php endforeach; ?>
                     </div>
@@ -215,4 +243,52 @@ deliveryPortalStart('Dashboard', $auth, $person);
             </section>
         <?php endif; ?>
 </main>
+<script>
+    (function () {
+        const csrf = <?= json_encode($trackingCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const acceptButtons = document.querySelectorAll('[data-accept-delivery]');
+
+        acceptButtons.forEach(function (button) {
+            button.addEventListener('click', async function () {
+                const card = button.closest('[data-tracking-assignment]');
+                const status = card.querySelector('.accept-status');
+                const originalLabel = button.textContent;
+                button.disabled = true;
+                button.textContent = 'Accepting…';
+                status.textContent = '';
+
+                try {
+                    const response = await fetch('/Delivery/tracking-api.php', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        body: JSON.stringify({
+                            csrf: csrf,
+                            action: 'status',
+                            status: 'assigned',
+                            tracking_id: Number(button.dataset.acceptDelivery)
+                        })
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.error || 'The delivery request could not be accepted.');
+                    }
+                    status.textContent = 'Delivery accepted. Customer tracking is updating.';
+                    button.hidden = true;
+                    window.setTimeout(function () {
+                        window.location.reload();
+                    }, 700);
+                } catch (error) {
+                    status.textContent = error.message || 'The delivery request could not be accepted.';
+                    button.disabled = false;
+                    button.textContent = originalLabel;
+                }
+            });
+        });
+    }());
+</script>
 <?php deliveryPortalEnd(); ?>
