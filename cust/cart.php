@@ -5,6 +5,7 @@ require_once __DIR__ . '/../src/StoreSelectionCriteria.php';
 require_once __DIR__ . '/../src/OrderOptimization.php';
 require_once __DIR__ . '/../src/ShopDeliverySettings.php';
 require_once __DIR__ . '/../src/ShopAvailability.php';
+require_once __DIR__ . '/../src/ShopPushNotifications.php';
 
 if (empty($_SESSION['cust_order_csrf'])) {
     $_SESSION['cust_order_csrf'] = bin2hex(random_bytes(32));
@@ -13,6 +14,14 @@ $cartOrderRequest = [
     'csrf_token' => $_SESSION['cust_order_csrf'],
     'checkout_token' => bin2hex(random_bytes(32)),
 ];
+if (empty($_SESSION['customer_push_csrf'])) {
+    $_SESSION['customer_push_csrf'] = bin2hex(random_bytes(32));
+}
+$customerPushConfigurationStatus = ShopPushNotifications::configurationStatus();
+$customerPushVapidPublicKey = $customerPushConfigurationStatus['configured']
+    ? ShopPushNotifications::publicKey()
+    : '';
+$customerPushConfigurationIssues = implode(' ', $customerPushConfigurationStatus['issues']);
 
 $auth = new CustomerAuth();
 
@@ -603,6 +612,10 @@ $googleMapsMapIdJson = json_encode(
         .route-stops button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
         .surcharge-confirmation { margin: 12px 0 0; padding: 11px; border: 1px solid #e7d5a5; border-radius: 9px; background: #fffbeb; }
         .surcharge-confirmation[hidden] { display: none; }
+        .delivery-notification-confirmation { margin-top: 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7faf7; }
+        .delivery-notification-confirmation label { display: flex; align-items: flex-start; gap: 8px; font-size: .82rem; line-height: 1.45; }
+        .delivery-notification-confirmation input { width: auto; min-height: auto; margin: 2px 0 0; }
+        .delivery-notification-status { margin: 7px 0 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
         .surcharge-confirmation label { display: flex; align-items: flex-start; gap: 8px; font-size: .82rem; }
 
         .checkout-btn {
@@ -967,6 +980,20 @@ $googleMapsMapIdJson = json_encode(
                             <span>I accept the displayed additional charge for the selected farther store.</span>
                         </label>
                     </div>
+                    <div
+                        class="delivery-notification-confirmation"
+                        data-customer-push
+                        data-csrf-token="<?= htmlspecialchars($_SESSION['customer_push_csrf'], ENT_QUOTES, 'UTF-8') ?>"
+                        data-vapid-public-key="<?= htmlspecialchars($customerPushVapidPublicKey, ENT_QUOTES, 'UTF-8') ?>"
+                        data-push-config-issues="<?= htmlspecialchars($customerPushConfigurationIssues, ENT_QUOTES, 'UTF-8') ?>"
+                    >
+                        <label>
+                            <input type="checkbox" id="enableDeliveryNotifications" checked>
+                            <span>Notify me about delivery partner assignment and live order updates.</span>
+                        </label>
+                        <p class="delivery-notification-status" data-customer-push-status role="status" aria-live="polite">Delivery notifications will be enabled when you place this order.</p>
+                        <button type="button" class="btn btn-secondary" data-customer-push-enable hidden>Enable delivery notifications</button>
+                    </div>
                     <button type="button" class="btn btn-primary checkout-btn" id="proceedToPay" disabled>Proceed to Pay</button>
                     <p class="checkout-note">For now, this places the order without collecting payment. Payment can be connected later.</p>
                     <p class="payment-status" id="paymentStatus" role="status" aria-live="polite"></p>
@@ -976,6 +1003,7 @@ $googleMapsMapIdJson = json_encode(
     </main>
 
     <script src="/cust/customer-location.js"></script>
+    <script src="/cust/customer-push-notifications.js" defer></script>
     <script>
         window.cartItemsData = <?= $cartItemsJson ?>;
         window.cartDeliveryPricing = <?= json_encode([
@@ -1736,6 +1764,11 @@ $googleMapsMapIdJson = json_encode(
                 proceedButton.disabled = true;
                 proceedButton.textContent = 'Placing order…';
                 paymentStatus.textContent = 'Placing your order. No payment will be collected.';
+                const enableDeliveryNotifications = document.getElementById('enableDeliveryNotifications');
+                const pushRequest = enableDeliveryNotifications.checked
+                    && window.customerPushNotifications
+                    ? window.customerPushNotifications.requestPermissionAndSubscribe()
+                    : Promise.resolve(false);
                 try {
                     const response = await fetch('/cust/place-order.php', {
                         method: 'POST',
@@ -1763,6 +1796,7 @@ $googleMapsMapIdJson = json_encode(
                         const message = result.message || 'Your order could not be placed. Please try again.';
                         throw new Error(result.diagnostic ? message + ' (' + result.diagnostic + ')' : message);
                     }
+                    await pushRequest;
                     window.location.href = '/cust/order-confirmation.php?reference='
                         + encodeURIComponent(result.order_reference);
                 } catch (error) {

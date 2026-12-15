@@ -5,7 +5,7 @@ The Maps module provides a custom-styled Google map for customer delivery tracki
 ## Setup
 
 1. Set `GOOGLE_MAPS_API_KEY` in `.env`.
-2. Enable Maps JavaScript API and Directions API for the key. Restrict this browser key to the BuddyDukaan website's HTTP referrers and configure billing/quotas in Google Cloud.
+2. Enable Maps JavaScript API and Routes API for the key. Use a server-appropriate Routes API key restriction; restrict the browser Maps JavaScript key to the BuddyDukaan website's HTTP referrers.
 3. Ensure the `shops`, `customers`, `cust_address`, and `delivery_persons` tables exist, then run `database/delivery_tracking.sql`.
    - `shops` is created by the existing application schema.
    - `customers` and `cust_address` are initialized by `CustomerAuth`.

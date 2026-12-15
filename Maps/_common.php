@@ -9,7 +9,7 @@ function mapsCustomerId(): ?int
     }
     header('Cache-Control: no-store, private');
     header('X-Content-Type-Options: nosniff');
-    header('X-Frame-Options: DENY');
+    header('X-Frame-Options: SAMEORIGIN');
     header('Referrer-Policy: strict-origin-when-cross-origin');
 
     $customerId = filter_var($_SESSION['customer_id'] ?? null, FILTER_VALIDATE_INT);
@@ -58,12 +58,12 @@ function mapsJsonBody(): array
         throw new InvalidArgumentException('A JSON request body is required.');
     }
 
-    $payload = json_decode($rawBody, false, 32, JSON_THROW_ON_ERROR);
-    if (!$payload instanceof stdClass) {
+    $payload = json_decode($rawBody, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($payload)) {
         throw new InvalidArgumentException('The request body must be a JSON object.');
     }
 
-    return get_object_vars($payload);
+    return $payload;
 }
 
 function mapsJsonForHtml(array $value): string

@@ -63,6 +63,7 @@ $csrfToken = mapsCsrfToken();
     class="tracking-app"
     data-mode="driver"
     data-api="/Delivery/tracking-api.php"
+    data-route-api="/Delivery/tracking-api.php"
     data-google-key="<?= mapsEscape($googleMapsApiKey) ?>"
     data-csrf="<?= mapsEscape($csrfToken) ?>"
 >

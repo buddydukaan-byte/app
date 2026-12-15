@@ -13,8 +13,12 @@ CREATE TABLE IF NOT EXISTS delivery_tracking_sessions (
     delivery_address TEXT NOT NULL,
     destination_latitude NUMERIC(10, 8) NOT NULL,
     destination_longitude NUMERIC(11, 8) NOT NULL,
-    status VARCHAR(24) NOT NULL DEFAULT 'assigned'
-        CHECK (status IN ('assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled')),
+    status VARCHAR(32) NOT NULL DEFAULT 'pending_partner_acceptance'
+        CHECK (status IN (
+            'pending_partner_acceptance', 'assigned',
+            'going_to_shop', 'arrived_at_shop', 'collecting',
+            'picked_up', 'in_transit', 'delivered', 'cancelled'
+        )),
     driver_latitude NUMERIC(10, 8),
     driver_longitude NUMERIC(11, 8),
     driver_accuracy_meters NUMERIC(7, 2),
@@ -22,6 +26,7 @@ CREATE TABLE IF NOT EXISTS delivery_tracking_sessions (
     driver_speed_mps NUMERIC(7, 2),
     location_updated_at TIMESTAMPTZ,
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    accepted_at TIMESTAMPTZ,
     delivered_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -104,9 +109,13 @@ CREATE TABLE IF NOT EXISTS delivery_tracking_events (
     tracking_session_id BIGINT NOT NULL
         REFERENCES delivery_tracking_sessions(id) ON DELETE CASCADE,
     actor_type VARCHAR(24) NOT NULL CHECK (actor_type IN ('system', 'delivery_person')),
-    from_status VARCHAR(24),
-    to_status VARCHAR(24) NOT NULL
-        CHECK (to_status IN ('assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled')),
+    from_status VARCHAR(32),
+    to_status VARCHAR(32) NOT NULL
+        CHECK (to_status IN (
+            'pending_partner_acceptance', 'assigned',
+            'going_to_shop', 'arrived_at_shop', 'collecting',
+            'picked_up', 'in_transit', 'delivered', 'cancelled'
+        )),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS delivery_tracking_events_session_idx

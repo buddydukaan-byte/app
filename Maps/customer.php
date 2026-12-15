@@ -27,6 +27,7 @@ if ($tracking === null && !$loadFailed) {
 
 $initialData = mapsJsonForHtml(['tracking' => $tracking]);
 $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
+$isEmbed = ($_GET['embed'] ?? '') === '1';
 ?>
 <!doctype html>
 <html lang="en">
@@ -53,11 +54,15 @@ $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MA
 <?php else: ?>
     <div
         id="tracking-app"
-        class="tracking-app"
+        class="tracking-app<?= $isEmbed ? ' tracking-app-embed' : '' ?>"
         data-mode="customer"
         data-api="/Maps/api/customer-tracking.php?id=<?= (int)$tracking['id'] ?>"
+        data-route-api="/Maps/api/customer-tracking.php?id=<?= (int)$tracking['id'] ?>"
         data-google-key="<?= mapsEscape($googleMapsApiKey) ?>"
+        data-route-color="#111111"
+        data-map-style="cart"
     >
+        <?php if (!$isEmbed): ?>
         <header class="tracking-header">
             <a class="brand" href="/cust/dashboard.php"><span class="brand-mark">B</span><span>BuddyDukaan <small>Order tracking</small></span></a>
             <div class="header-actions">
@@ -65,7 +70,9 @@ $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MA
                 <a class="header-link" href="/cust/dashboard.php">Customer dashboard</a>
             </div>
         </header>
+        <?php endif; ?>
         <main class="tracking-layout">
+            <?php if (!$isEmbed): ?>
             <aside class="tracking-panel">
                 <div class="panel-heading">
                     <p class="eyebrow">YOUR DELIVERY</p>
@@ -87,6 +94,10 @@ $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MA
                         <span><small>Your delivery person</small><strong id="driver-name">Waiting for assignment</strong></span>
                         <span id="last-updated" class="last-updated">Waiting for location</span>
                     </div>
+                    <div class="partner-actions">
+                        <span class="verified-badge">Identity verified</span>
+                        <a id="driver-call" class="call-button" href="#" hidden>Call partner</a>
+                    </div>
                     <div id="stop-list" class="stop-list"></div>
                     <div class="map-actions">
                         <button id="traffic-toggle" class="map-action" type="button" aria-pressed="true"><span>◉</span> Traffic on</button>
@@ -98,13 +109,22 @@ $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MA
                     <span class="details-dot"></span><span>Tap a map marker or stop to see its details.</span>
                 </section>
             </aside>
+            <?php endif; ?>
             <section class="map-stage" aria-label="Interactive delivery map">
                 <div id="tracking-map" class="tracking-map"></div>
+                <?php if ($isEmbed): ?>
+                <?php endif; ?>
                 <div id="map-message" class="map-message">Loading BuddyDukaan map…</div>
-                <div class="map-legend"><span><i class="legend-driver"></i> Delivery person</span><span><i class="legend-store"></i> Store</span><span><i class="legend-destination"></i> Destination</span></div>
+                <div class="map-legend"><span><img class="legend-driver" src="/images/delivery-scooter.png" alt="" aria-hidden="true"> Delivery person</span><span><i class="legend-store"></i> Store</span><span><i class="legend-destination"></i> Destination</span></div>
                 <div class="map-zoom">
                     <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
                     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+                    <button id="recenter-map" type="button" aria-label="Recenter map" title="Recenter map">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+                        </svg>
+                    </button>
                 </div>
             </section>
         </main>

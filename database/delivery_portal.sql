@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS delivery_persons (
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL,
     phone VARCHAR(20) NOT NULL,
+    profile_image_url TEXT,
     password_hash VARCHAR(255) NOT NULL,
     status VARCHAR(24) NOT NULL DEFAULT 'pending_email'
         CHECK (status IN ('pending_email', 'pending_review', 'active', 'rejected', 'suspended')),
@@ -22,6 +23,15 @@ CREATE TABLE IF NOT EXISTS delivery_persons (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK ((status = 'pending_email') = (email_verified_at IS NULL))
 );
+
+ALTER TABLE delivery_persons
+    DROP CONSTRAINT IF EXISTS delivery_persons_profile_image_url_length_check;
+ALTER TABLE delivery_persons
+    ADD CONSTRAINT delivery_persons_profile_image_url_length_check
+    CHECK (
+        profile_image_url IS NULL
+        OR (length(profile_image_url) <= 2048 AND profile_image_url <> '')
+    );
 
 CREATE UNIQUE INDEX IF NOT EXISTS delivery_persons_email_lower_uq
     ON delivery_persons (LOWER(email));

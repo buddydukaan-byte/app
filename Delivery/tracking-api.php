@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../src/DeliveryAuth.php';
 require_once __DIR__ . '/../Maps/_common.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
+require_once __DIR__ . '/../Maps/RouteService.php';
 
 try {
     DeliveryAuth::startSession();
@@ -42,11 +43,27 @@ try {
         mapsJsonResponse(['error' => 'Invalid tracking request.'], 400);
     }
 
+    if ($payload['action'] === 'route') {
+        $assignments = $trackingService->activeForDriver((int)$deliveryPerson['id']);
+        $belongsToDriver = false;
+        foreach ($assignments as $assignment) {
+            if ((int)$assignment['id'] === $trackingId) {
+                $belongsToDriver = true;
+                break;
+            }
+        }
+        if (!$belongsToDriver) {
+            mapsJsonResponse(['error' => 'That delivery request is not available to your account.'], 404);
+        }
+        mapsJsonResponse(['route' => RouteService::compute($payload)]);
+    }
+
     if ($payload['action'] === 'location') {
         $number = static function (array $source, string $key): ?float {
             if (!array_key_exists($key, $source) || $source[$key] === null) {
                 return null;
             }
+
             if (!is_numeric($source[$key])) {
                 throw new InvalidArgumentException('A location value is invalid.');
             }
