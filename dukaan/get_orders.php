@@ -154,11 +154,16 @@ function getShopOrderRows(PDO $db, int $shopId): array
                 allocation.shop_accept_by, allocation.shop_prepare_by,
                 allocation.shop_prepared_at,
                 item.product_name, item.product_type, item.unit, item.quantity,
-                item.unit_price, item.packaging_charge, item.line_total
+                item.unit_price, item.packaging_charge, item.line_total,
+                instruction.instruction AS shop_instruction
          FROM customer_order_shop_allocations AS allocation
          JOIN customer_orders AS orders ON orders.id = allocation.order_id
          JOIN customer_order_items AS item
            ON item.order_id = orders.id AND item.shop_id = allocation.shop_id
+         LEFT JOIN customer_delivery_instructions AS instruction
+           ON instruction.order_reference = orders.order_reference
+          AND instruction.recipient_type = 'shopkeeper'
+          AND instruction.shop_id = allocation.shop_id
          WHERE allocation.shop_id = ?
            AND orders.status = 'placed'
            AND allocation.shop_order_status IN ('pending', 'accepted', 'ready')
@@ -189,6 +194,9 @@ function getShopOrderRows(PDO $db, int $shopId): array
                 'prepared_at' => $row['shop_prepared_at'] === null
                     ? null
                     : (string)$row['shop_prepared_at'],
+                'shop_instruction' => $row['shop_instruction'] === null
+                    ? null
+                    : (string)$row['shop_instruction'],
                 'items' => [],
             ];
         }
@@ -357,6 +365,12 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
             </table>
         </div>
         <div class="order-total"><strong>Items total</strong><strong>₹<?= number_format($orderTotal, 2) ?></strong></div>
+        <?php if ($order['shop_instruction'] !== null): ?>
+            <aside class="delivery-instruction-note" aria-label="Customer delivery instruction">
+                <strong>Customer delivery instruction</strong>
+                <p><?= getOrdersEscape($order['shop_instruction']) ?></p>
+            </aside>
+        <?php endif; ?>
         <?php if ($isPending): ?>
                     <form method="post" action="/dukaan/shop-order-action.php" class="accept-form">
                 <input type="hidden" name="csrf_token" value="<?= getOrdersEscape($csrfToken) ?>">
@@ -541,6 +555,9 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
         th { color: #647168; font-size: .76rem; text-transform: uppercase; }
         .amount { text-align: right; white-space: nowrap; }
         .order-total { display: flex; justify-content: space-between; gap: 12px; padding: 13px 8px 0; }
+        .delivery-instruction-note { margin-top: 14px; padding: 13px 14px; border: 1px solid #cfe5d5; border-radius: 10px; background: #effaf1; color: #17613a; }
+        .delivery-instruction-note strong { display: block; margin-bottom: 5px; font-size: .86rem; }
+        .delivery-instruction-note p { margin: 0; color: #35443a; line-height: 1.45; white-space: pre-wrap; }
         .accept-form { display: flex; justify-content: flex-end; margin-top: 16px; }
         .accept-button { padding: 11px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: inherit; font-weight: 750; cursor: pointer; }
         .accept-button:hover { background: var(--primary-hover); }

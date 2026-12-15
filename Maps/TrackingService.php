@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../src/Database.php';
 require_once __DIR__ . '/../src/CustomerPushNotifications.php';
+require_once __DIR__ . '/../src/DeliveryInstructionsService.php';
 
 final class TrackingService
 {
@@ -251,7 +252,7 @@ final class TrackingService
             error_log('Customer route snapshot could not be loaded: ' . $routeException->getMessage());
             $tracking['optimized_route'] = null;
         }
-        if ($tracking['status'] === 'pending_partner_acceptance') {
+        if (in_array($tracking['status'], ['pending_partner_acceptance', 'delivered'], true)) {
             $tracking['delivery_person_name'] = null;
             $tracking['delivery_person_phone'] = null;
         }
@@ -259,6 +260,33 @@ final class TrackingService
         $tracking['stops'] = $stops[(int)$tracking['id']] ?? [];
 
         return $tracking;
+    }
+
+    public function feedbackStoresForCustomer(int $trackingId, int $customerId): array
+    {
+        if ($trackingId < 1 || $customerId < 1) {
+            return [];
+        }
+
+        $statement = $this->db->prepare(
+            'SELECT allocation.shop_id, allocation.shop_name
+             FROM customer_order_shop_allocations AS allocation
+             JOIN customer_orders AS orders ON orders.id = allocation.order_id
+             JOIN delivery_tracking_sessions AS tracking
+               ON tracking.order_reference = orders.order_reference
+             WHERE tracking.id = ? AND tracking.customer_id = ? AND orders.customer_id = ?
+             ORDER BY allocation.pickup_order'
+        );
+        $statement->execute([$trackingId, $customerId, $customerId]);
+        $stores = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $store) {
+            $stores[] = [
+                'shop_id' => (int)$store['shop_id'],
+                'store_name' => (string)$store['shop_name'],
+            ];
+        }
+        $statement->closeCursor();
+        return $stores;
     }
 
     public function activeForDriver(int $deliveryPersonId): array
@@ -295,8 +323,13 @@ final class TrackingService
             static fn(array $tracking): int => (int)$tracking['id'],
             $assignments
         ));
+        $instructionsService = new DeliveryInstructionsService();
         foreach ($assignments as &$tracking) {
             $tracking['stops'] = $stops[(int)$tracking['id']] ?? [];
+            $tracking['customer_instructions'] = $instructionsService->forDriver(
+                (int)$tracking['id'],
+                $deliveryPersonId
+            );
         }
         unset($tracking);
 
@@ -326,10 +359,14 @@ final class TrackingService
 
         $recentCompletedStatement = $this->db->prepare(
             "SELECT tracking.id, tracking.order_reference, tracking.delivery_address,
-                    tracking.delivered_at, COALESCE(orders.driver_payout, 0) AS driver_payout
+                tracking.delivered_at, COALESCE(orders.driver_payout, 0) AS driver_payout,
+                feedback.rating AS feedback_rating, feedback.comment AS feedback_comment
              FROM delivery_tracking_sessions AS tracking
              LEFT JOIN customer_orders AS orders
                ON orders.order_reference = tracking.order_reference
+         LEFT JOIN customer_order_feedback AS feedback
+           ON feedback.order_reference = tracking.order_reference
+          AND feedback.recipient_type = 'delivery_partner'
              WHERE tracking.delivery_person_id = ? AND tracking.status = 'delivered'
              ORDER BY tracking.delivered_at DESC, tracking.id DESC
              LIMIT 5"
@@ -600,7 +637,7 @@ final class TrackingService
         }
         $placeholders = implode(', ', array_fill(0, count($sessionIds), '?'));
         $statement = $this->db->query(
-            "SELECT id, tracking_session_id, stop_order, store_name, store_address,
+            "SELECT id, tracking_session_id, shop_id, stop_order, store_name, store_address,
                     latitude, longitude, status, completed_at
              FROM delivery_tracking_stops
              WHERE tracking_session_id IN (" . implode(', ', $sessionIds) . ")
@@ -610,6 +647,7 @@ final class TrackingService
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $stop) {
             $stop['id'] = (int)$stop['id'];
             $stop['tracking_session_id'] = (int)$stop['tracking_session_id'];
+            $stop['shop_id'] = $stop['shop_id'] === null ? null : (int)$stop['shop_id'];
             $stop['stop_order'] = (int)$stop['stop_order'];
             $stop['latitude'] = (float)$stop['latitude'];
             $stop['longitude'] = (float)$stop['longitude'];
