@@ -63,6 +63,9 @@ deliveryPortalStart('Dashboard', $auth, $person);
     .history-item strong, .history-item span { display: block; }
     .history-item span { margin-top: 4px; color: #647168; font-size: .86rem; line-height: 1.4; }
     .history-date { flex: 0 0 auto; text-align: right; }
+    .history-feedback { flex: 1 1 220px; padding: 10px 12px; border: 1px solid #cfe5d5; border-radius: 10px; background: #effaf1; }
+    .history-feedback strong { color: #17613a; font-size: .82rem; }
+    .history-feedback span { margin-top: 5px; color: #35443a; white-space: pre-wrap; }
     .empty-state { padding: 18px; border: 1px dashed #cbd8cd; border-radius: 12px; color: #647168; }
     .empty-state p { margin: 0; }
     .dashboard .notice.error { margin: 0 0 18px; }
@@ -236,6 +239,14 @@ deliveryPortalStart('Dashboard', $auth, $person);
                                     <strong>Recorded payout · ₹<?= number_format((float)($delivery['driver_payout'] ?? 0), 2) ?></strong>
                                     <span><?= $deliveredTimestamp === false ? 'Date unavailable' : DeliveryAuth::escape(date('M j, Y, g:i A', $deliveredTimestamp)) ?></span>
                                 </div>
+                                <?php if ($delivery['feedback_rating'] !== null): ?>
+                                    <div class="history-feedback">
+                                        <strong>Customer feedback · <?= (int)$delivery['feedback_rating'] ?>/5 ★</strong>
+                                        <?php if ($delivery['feedback_comment'] !== ''): ?>
+                                            <span><?= DeliveryAuth::escape($delivery['feedback_comment']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     </div>

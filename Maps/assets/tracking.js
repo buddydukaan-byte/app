@@ -30,6 +30,7 @@
     const deliveryPartnerInstruction = document.getElementById('delivery-partner-instruction');
     const shopInstructionsList = document.getElementById('shop-instructions-list');
     const customerInstructionsPanel = document.querySelector('[data-delivery-instructions]');
+    const orderFeedbackPanel = document.querySelector('[data-order-feedback]');
 
     let data;
     try {
@@ -165,7 +166,9 @@
                 : tracking.delivery_person_name || 'Your delivery person';
         const detail = kind === 'driver'
             ? `${tracking.delivery_person_name || 'Your delivery person'}`
-                + (tracking.delivery_person_phone ? ` · ${tracking.delivery_person_phone}` : '')
+                + (tracking.status !== 'delivered' && tracking.delivery_person_phone
+                    ? ` · ${tracking.delivery_person_phone}`
+                    : '')
                 + (tracking.location_updated_at
                     ? ` · Last location update: ${formatTimestamp(tracking.location_updated_at)}`
                     : ' · Waiting for the first location update.')
@@ -304,6 +307,12 @@
         if (mode === 'customer' && customerInstructionsPanel) {
             customerInstructionsPanel.hidden = ['delivered', 'cancelled'].includes(tracking.status);
         }
+        if (mode === 'customer' && orderFeedbackPanel) {
+            orderFeedbackPanel.hidden = tracking.status !== 'delivered';
+            if (tracking.status === 'delivered') {
+                window.dispatchEvent(new Event('buddydukaan:feedback-available'));
+            }
+        }
         if (mode === 'driver' && deliveryInstructionsCard) {
             const instructions = tracking.customer_instructions || {};
             const partnerText = instructions.delivery_partner?.instruction || '';
@@ -336,7 +345,7 @@
         }
         if (driverCall) {
             const phone = String(tracking.delivery_person_phone || '').replace(/[^0-9+]/g, '');
-            driverCall.hidden = phone === '';
+            driverCall.hidden = tracking.status === 'delivered' || phone === '';
             driverCall.href = phone === '' ? '#' : `tel:${phone}`;
         }
         if (lastUpdated) {

@@ -15,6 +15,9 @@ try {
     $tracking = $trackingId === false || $trackingId < 1
         ? null
         : (new TrackingService())->getForCustomer($trackingId, $customerId);
+    $feedbackStores = $tracking === null
+        ? []
+        : (new TrackingService())->feedbackStoresForCustomer($trackingId, $customerId);
 } catch (Throwable $exception) {
     error_log('Customer tracking page failed to load: ' . $exception->getMessage());
     $tracking = null;
@@ -162,10 +165,59 @@ $mapsCsrfToken = mapsCsrfToken();
             <?php endforeach; ?>
         </section>
         <?php endif; ?>
+        <?php if (!$isEmbed): ?>
+        <section class="feedback-panel customer-feedback-panel" data-order-feedback
+            data-api="/Maps/api/order-feedback.php?id=<?= (int)$tracking['id'] ?>"
+            data-csrf="<?= mapsEscape($mapsCsrfToken) ?>"
+            <?= $tracking['status'] !== 'delivered' ? 'hidden' : '' ?>>
+            <div class="panel-heading">
+                <p class="eyebrow">ORDER FEEDBACK</p>
+                <h2>How was your order?</h2>
+                <p class="muted">Rate each store separately, then rate your delivery partner.</p>
+            </div>
+            <?php foreach ($feedbackStores as $store): ?>
+                    <form class="feedback-recipient" data-feedback-form data-recipient="shopkeeper"
+                        data-shop-id="<?= (int)$store['shop_id'] ?>">
+                        <h3><?= mapsEscape($store['store_name']) ?></h3>
+                        <div class="star-rating" aria-label="Rating for <?= mapsEscape($store['store_name']) ?>">
+                            <?php for ($rating = 5; $rating >= 1; $rating--): ?>
+                                <input id="map-feedback-shop-<?= (int)$store['shop_id'] ?>-<?= $rating ?>" type="radio"
+                                    name="rating" value="<?= $rating ?>" required>
+                                <label for="map-feedback-shop-<?= (int)$store['shop_id'] ?>-<?= $rating ?>"
+                                    data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
+                            <?php endfor; ?>
+                        </div>
+                        <label class="feedback-concern" data-feedback-concern>
+                            Tell us what went wrong
+                            <textarea name="comment" maxlength="1000" placeholder="Add a concern for this store."></textarea>
+                        </label>
+                        <button type="submit">Send store feedback</button>
+                        <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+                    </form>
+            <?php endforeach; ?>
+            <form class="feedback-recipient" data-feedback-form data-recipient="delivery_partner">
+                <h3>Delivery partner</h3>
+                <div class="star-rating" aria-label="Rating for delivery partner">
+                    <?php for ($rating = 5; $rating >= 1; $rating--): ?>
+                        <input id="map-feedback-driver-<?= $rating ?>" type="radio" name="rating" value="<?= $rating ?>" required>
+                        <label for="map-feedback-driver-<?= $rating ?>" data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
+                    <?php endfor; ?>
+                </div>
+                <label class="feedback-concern" data-feedback-concern>
+                    Tell us what went wrong
+                    <textarea name="comment" maxlength="1000" placeholder="Add a concern for your delivery partner."></textarea>
+                </label>
+                <button type="submit">Send delivery feedback</button>
+                <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+            </form>
+            <a class="concern-link" href="/cust/order-concern.php?reference=<?= mapsEscape(rawurlencode($tracking['order_reference'])) ?>">Raise a concern or complaint</a>
+        </section>
+        <?php endif; ?>
     </div>
     <script id="tracking-initial" type="application/json"><?= $initialData ?></script>
     <script src="/Maps/assets/tracking.js" defer></script>
     <script src="/Maps/assets/delivery-instructions.js" defer></script>
+    <script src="/Maps/assets/order-feedback.js" defer></script>
 <?php endif; ?>
 </body>
 </html>

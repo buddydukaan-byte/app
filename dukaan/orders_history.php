@@ -131,11 +131,17 @@ if ($filterError === '') {
                        allocation.shop_order_status, allocation.shop_accepted_at,
                        allocation.shop_prepared_at,
                        item.product_name, item.product_type, item.unit, item.quantity,
-                       item.unit_price, item.packaging_charge, item.line_total
+                       item.unit_price, item.packaging_charge, item.line_total,
+                       feedback.rating AS feedback_rating,
+                       feedback.comment AS feedback_comment
                 FROM customer_order_shop_allocations AS allocation
                 JOIN customer_orders AS orders ON orders.id = allocation.order_id
                 JOIN customer_order_items AS item
                   ON item.order_id = orders.id AND item.shop_id = allocation.shop_id
+                LEFT JOIN customer_order_feedback AS feedback
+                  ON feedback.order_reference = orders.order_reference
+                 AND feedback.recipient_type = 'shopkeeper'
+                 AND feedback.shop_id = allocation.shop_id
                 WHERE allocation.shop_id = ?";
         $parameters = [(int)$shop['id']];
         if ($fromDate !== null) {
@@ -176,6 +182,12 @@ if ($filterError === '') {
                     'prepared_at' => $row['shop_prepared_at'] === null
                         ? null
                         : (string)$row['shop_prepared_at'],
+                    'feedback_rating' => $row['feedback_rating'] === null
+                        ? null
+                        : (int)$row['feedback_rating'],
+                    'feedback_comment' => $row['feedback_comment'] === null
+                        ? null
+                        : (string)$row['feedback_comment'],
                     'items' => [],
                 ];
             }
@@ -298,6 +310,9 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
         .item-detail { min-width: 0; overflow-wrap: anywhere; }
         .item-price { flex: 0 0 auto; text-align: right; }
         .history-footer { display: flex; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid #e8eee9; }
+        .customer-feedback { margin-top: 14px; padding: 12px 14px; border: 1px solid #cfe5d5; border-radius: 10px; background: #effaf1; }
+        .customer-feedback strong { display: block; color: #17613a; font-size: .86rem; }
+        .customer-feedback p { margin: 6px 0 0; color: #35443a; line-height: 1.45; white-space: pre-wrap; }
         .notice { margin: 16px 0 0; padding: 12px 14px; border-radius: 9px; background: #fff0ef; color: #a42b24; }
         .sound-help { margin: 0; color: #647168; font-size: .82rem; }
         .push-alert-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; padding: 13px 15px; border: 1px solid #d6e2d8; border-radius: 10px; background: #fff; }
@@ -515,6 +530,14 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
                                 </li>
                             <?php endforeach; ?>
                         </ul>
+                        <?php if ($order['feedback_rating'] !== null): ?>
+                            <aside class="customer-feedback" aria-label="Customer feedback">
+                                <strong>Customer feedback · <?= (int)$order['feedback_rating'] ?>/5 ★</strong>
+                                <?php if ($order['feedback_comment'] !== ''): ?>
+                                    <p><?= orderHistoryEscape($order['feedback_comment']) ?></p>
+                                <?php endif; ?>
+                            </aside>
+                        <?php endif; ?>
                         <div class="history-footer">
                             <span class="muted">
                                 <?php if ($order['accepted_at'] !== null): ?>
