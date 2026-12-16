@@ -4,6 +4,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 $dotenv = Dotenv\Dotenv::createImmutable(__DIR__);
 $dotenv->safeLoad();
 $customerIsLoggedIn = !empty($_SESSION['customer_id']);
+$showDashboardBackLink = $customerIsLoggedIn && (($_GET['nearby'] ?? '') === '1');
 $customerIsLoggedInJson = json_encode($customerIsLoggedIn);
 $categoryImages = [];
 $categoryImageDirectory = __DIR__ . '/images/categories';
@@ -93,6 +94,22 @@ $googleMapsApiKeyJson = json_encode(
             text-decoration: none;
             white-space: nowrap;
         }
+        .dashboard-back-link {
+            width: 44px;
+            height: 44px;
+            display: inline-grid;
+            place-items: center;
+            flex: 0 0 auto;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            color: var(--green-dark);
+            background: #fff;
+            text-decoration: none;
+            transition: background .15s ease, border-color .15s ease;
+        }
+        .dashboard-back-link:hover { border-color: var(--green); background: var(--green-soft); text-decoration: none; }
+        .dashboard-back-link:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+        .dashboard-back-link svg { width: 19px; height: 19px; }
         .brand-mark {
             width: 38px;
             height: 38px;
@@ -631,6 +648,13 @@ $googleMapsApiKeyJson = json_encode(
 <body>
     <header class="site-header">
         <div class="header-inner">
+            <?php if ($showDashboardBackLink): ?>
+                <a class="dashboard-back-link" href="/cust/dashboard.php" aria-label="Back to dashboard" title="Back to dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                    </svg>
+                </a>
+            <?php endif; ?>
                 <a class="brand" href="/index.php" aria-label="BuddyDukaan home">
                 <span class="brand-mark" aria-hidden="true">
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v12h14V9M9 21v-7h6v7"></path></svg>
@@ -655,7 +679,12 @@ $googleMapsApiKeyJson = json_encode(
                     <option value="shop">Shops</option>
                 </select>
             </div>
-                <a class="account-link" href="/cust/sign_in.php" id="accountLink" aria-label="My Account">Sign in</a>
+                <a class="account-link"
+                   href="<?= $customerIsLoggedIn ? '/cust/dashboard.php' : '/cust/sign_in.php' ?>"
+                   id="accountLink"
+                   aria-label="<?= $customerIsLoggedIn ? 'My Account' : 'Sign in' ?>">
+                    <?= $customerIsLoggedIn ? 'My Account' : 'Sign in' ?>
+                </a>
                 <a class="cart-link" href="/cust/cart.php" id="cartLink" style="display: none;" aria-label="Shopping Cart">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>

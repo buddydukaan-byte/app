@@ -44,10 +44,25 @@ foreach ([
     'remove_from_cart',
     'update_cart',
     'changeStoreProductQuantity',
+    'serverStoreCartQuantities',
+    'touchedStoreProducts',
+    'preInitializationStoreCartDeltas',
+    'storeCartStateHydrated',
+    'renderStoreCartCount',
+    'while (true)',
 ] as $requiredFragment) {
     if (!str_contains($script, $requiredFragment)) {
         throw new RuntimeException('Store variant fragment is missing: ' . $requiredFragment);
     }
 }
 
-echo "Store product variant script test passed.\n";
+$changeStart = strpos($script, 'function changeStoreProductQuantity');
+$optimisticUpdate = strpos($script, 'storeCartQuantities.set(productId, quantity)', $changeStart);
+$syncStart = strpos($script, 'if (storeCartStateReady) synchronizeStoreProductQuantity(group, variant);', $changeStart);
+if ($changeStart === false || $optimisticUpdate === false || $syncStart === false
+    || $optimisticUpdate > $syncStart
+    || str_contains(substr($script, $changeStart, $syncStart - $changeStart), 'busyStoreProducts.has')) {
+    throw new RuntimeException('Store cart quantity should update before its ordered server sync starts.');
+}
+
+echo "Store product variant and cart script test passed.\n";

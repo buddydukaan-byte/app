@@ -504,6 +504,11 @@ if ($pdo instanceof PDO && $customer !== null) {
         a { color: var(--green-dark); text-decoration: none; font-weight: 650; }
         .site-header { position: sticky; top: 0; z-index: 4; background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); }
         .header-inner { max-width: 1160px; min-height: 64px; margin: auto; padding: 10px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        .header-brand-group { display: flex; align-items: center; gap: 14px; min-width: 0; }
+        .back-link { width: 42px; height: 42px; display: inline-grid; place-items: center; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 11px; color: var(--green-dark); background: #fff; }
+        .back-link:hover { border-color: var(--green); background: var(--green-soft); text-decoration: none; }
+        .back-link:focus-visible { outline: 3px solid rgba(24, 122, 69, .35); outline-offset: 2px; }
+        .back-link svg { width: 19px; height: 19px; }
         .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--green-dark); font-size: 1.15rem; font-weight: 800; }
         .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; color: #fff; background: var(--green); }
         .header-actions { display: flex; align-items: center; gap: 10px; }
@@ -593,12 +598,19 @@ if ($pdo instanceof PDO && $customer !== null) {
 <body>
 <header class="site-header">
     <div class="header-inner">
-        <a class="brand" href="/cust/dashboard.php">
-            <span class="brand-mark" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v12h14V9M9 21v-7h6v7"></path></svg>
-            </span>
-            BuddyDukaan
-        </a>
+        <div class="header-brand-group">
+            <a class="back-link" href="/cust/dashboard.php" aria-label="Back to dashboard" title="Back to dashboard">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                </svg>
+            </a>
+            <a class="brand" href="/cust/dashboard.php">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v12h14V9M9 21v-7h6v7"></path></svg>
+                </span>
+                BuddyDukaan
+            </a>
+        </div>
         <div class="header-actions">
             <span class="customer-name"><?= customerAddressEscape((string)($customer['full_name'] ?? 'Customer')) ?></span>
             <a class="customer-cart-link" href="/cust/cart.php" aria-label="Shopping cart" title="Cart">
@@ -608,7 +620,6 @@ if ($pdo instanceof PDO && $customer !== null) {
                 </svg>
                 <span class="customer-cart-count" data-customer-cart-count hidden>0</span>
             </a>
-            <a class="btn btn-secondary" href="/cust/dashboard.php">Dashboard</a>
         </div>
     </div>
 </header>

@@ -176,7 +176,11 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         .tracking-card-heading p { margin: 0; color: var(--muted); font-size: .84rem; }
         .live-pill { display: inline-flex; align-items: center; gap: 8px; color: var(--green-dark); font-size: .78rem; font-weight: 800; }
         .live-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #29a55b; box-shadow: 0 0 0 5px rgba(41, 165, 91, .12); }
-        .tracking-frame { display: block; width: 100%; height: clamp(430px, 54vw, 620px); border: 0; background: #edf2ed; }
+        .map-drawer { position: relative; overflow: hidden; }
+        .tracking-frame { display: block; width: 100%; height: clamp(430px, 54vw, 620px); border: 0; background: #edf2ed; transition: height .25s ease; }
+        .map-drawer-toggle { position: absolute; z-index: 5; bottom: 12px; left: 50%; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 7px 13px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 999px; color: var(--green-dark); background: rgba(255, 255, 255, .96); box-shadow: 0 4px 14px rgba(23, 53, 31, .16); font: inherit; font-size: .78rem; font-weight: 800; cursor: pointer; }
+        .map-drawer-toggle svg { width: 16px; height: 16px; transition: transform .2s ease; }
+        .map-drawer.is-expanded .map-drawer-toggle svg { transform: rotate(180deg); }
         .map-recenter { position: absolute; z-index: 4; top: 14px; right: 14px; width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 1px solid #dce6de; border-radius: 50%; background: rgba(255, 255, 255, .96); color: var(--green-dark); box-shadow: 0 6px 18px rgba(23, 53, 31, .12); cursor: pointer; }
         .map-recenter:hover { background: var(--green-soft); }
         .map-recenter svg { width: 20px; height: 20px; }
@@ -207,7 +211,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         .push-control p { margin-bottom: 10px; }
         .push-control button { min-height: 40px; padding: 9px 13px; border: 0; border-radius: 9px; background: var(--green); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
         .push-control button[hidden] { display: none; }
-        .continue-link { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border: 1px solid rgba(24, 122, 69, .16); border-radius: 14px; background: linear-gradient(135deg, #187a45, #105d34); color: #fff; font-weight: 850; text-decoration: none; white-space: nowrap; box-shadow: 0 8px 22px rgba(24, 122, 69, .22); transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }
+        .continue-link { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border: 1px solid rgba(24, 122, 69, .16); border-radius: 14px; background: linear-gradient(135deg, var(--green), var(--green-dark)); color: #fff; font-weight: 850; text-decoration: none; white-space: nowrap; box-shadow: 0 8px 22px rgba(24, 122, 69, .22); transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }
         .continue-link::after { content: "→"; font-size: 1.05rem; transition: transform .18s ease; }
         .continue-link:hover { filter: brightness(1.05); box-shadow: 0 11px 26px rgba(24, 122, 69, .28); transform: translateY(-1px); }
         .continue-link:hover::after { transform: translateX(2px); }
@@ -223,27 +227,6 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         .instruction-form button { width: fit-content; min-height: 40px; padding: 8px 13px; border: 0; border-radius: 10px; background: var(--green); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
         .instruction-form button:disabled { opacity: .65; cursor: wait; }
         .instruction-status { min-height: 20px; margin: 0; color: var(--muted); font-size: .76rem; }
-        .feedback-panel { margin-top: 18px; }
-        .feedback-panel h2 { margin-bottom: 6px; }
-        .feedback-panel > p { margin-bottom: 14px; }
-        .rating-options { display: flex; flex-wrap: wrap; gap: 8px; }
-        .rating-options label { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
-        .rating-options input { accent-color: var(--green); }
-        .feedback-panel textarea { width: 100%; min-height: 90px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; line-height: 1.45; }
-        .feedback-panel textarea:focus { border-color: var(--green); outline: 3px solid rgba(24, 122, 69, .12); }
-        .feedback-panel button { min-height: 40px; padding: 8px 13px; border: 0; border-radius: 10px; background: var(--green); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
-        .feedback-panel button:disabled { opacity: .65; cursor: wait; }
-        .feedback-status { min-height: 20px; margin: 0; color: var(--muted); font-size: .76rem; }
-        .feedback-recipient { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-        .feedback-recipient:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
-        .feedback-recipient h3 { margin: 0 0 10px; font-size: 1rem; }
-        .star-rating { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 5px; }
-        .star-rating input { position: absolute; opacity: 0; pointer-events: none; }
-        .star-rating label { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 9px; color: #849087; background: #fff; font-size: 1.35rem; cursor: pointer; }
-        .star-rating label.is-selected { border-color: #efb63f; color: #d68b00; background: #fff8e8; }
-        .feedback-concern { display: none; gap: 7px; margin-top: 12px; font-size: .84rem; font-weight: 800; }
-        .feedback-concern.is-visible { display: grid; }
-        .feedback-concern textarea { width: 100%; min-height: 82px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; line-height: 1.45; }
         @media (max-width: 760px) {
             .page-shell { width: min(100% - 20px, 1120px); margin: 20px auto; }
             .page-header { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -270,6 +253,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         }
     </style>
     <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <link rel="stylesheet" href="/Maps/assets/order-feedback.css?v=1">
     <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
@@ -290,7 +274,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             </div>
             <div class="header-actions">
                 <span class="order-reference">Order <?= customerOrderConfirmationEscape($order['order_reference']) ?></span>
-                <a class="continue-link" href="/category.php">Continue shopping</a>
+                <a class="continue-link" href="/index.php">Continue shopping</a>
             </div>
         </header>
 
@@ -303,10 +287,11 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                     </div>
                     <span class="live-pill">Live updates</span>
                 </div>
-                <div style="position: relative;">
+                <div class="map-drawer" data-map-drawer>
                     <iframe
                         id="tracking-frame"
                         class="tracking-frame"
+                        data-map-drawer-content
                         title="Live pickup and delivery map"
                         src="/Maps/customer.php?id=<?= (int)$order['tracking_id'] ?>&amp;embed=1"
                         loading="eager"
@@ -317,6 +302,13 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                             <circle cx="12" cy="12" r="4"></circle>
                             <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
                         </svg>
+                    </button>
+                    <button class="map-drawer-toggle" type="button" data-map-drawer-toggle
+                        aria-controls="tracking-frame" aria-expanded="false" aria-label="Expand map">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6"></path>
+                        </svg>
+                        <span data-map-drawer-label>Show map</span>
                     </button>
                 </div>
             </section>
@@ -349,7 +341,10 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                 <section
                     id="partner-card"
                     class="panel partner-card"
-                    <?= $order['tracking_id'] === null || $order['tracking_status'] === 'pending_partner_acceptance' ? 'hidden' : '' ?>
+                    <?= $order['tracking_id'] === null
+                        || in_array($order['tracking_status'], ['pending_partner_acceptance', 'delivered'], true)
+                        ? 'hidden'
+                        : '' ?>
                     aria-label="Delivery partner details"
                 >
                     <div class="partner-top">
@@ -372,46 +367,74 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
 
                 <?php if ($order['tracking_id'] !== null): ?>
                     <section id="order-feedback-panel" class="panel feedback-panel" data-order-feedback
+                        aria-labelledby="order-feedback-title"
                         data-api="/Maps/api/order-feedback.php?id=<?= (int)$order['tracking_id'] ?>"
                         data-csrf="<?= customerOrderConfirmationEscape($mapsCsrfToken) ?>"
                         <?= $order['tracking_status'] !== 'delivered' ? 'hidden' : '' ?>>
-                        <h2>How was your order?</h2>
-                        <p>Rate each store separately, then rate your delivery partner.</p>
+                        <div class="feedback-heading">
+                            <p class="feedback-eyebrow">ORDER FEEDBACK</p>
+                            <h2 id="order-feedback-title">How was your order?</h2>
+                            <p>Please share your genuine experience. Your feedback helps us to improve the store's and delivery experience.</p>
+                        </div>
+                        <div class="feedback-grid">
                         <?php foreach ($feedbackStores as $shop): ?>
                             <form class="feedback-recipient" data-feedback-form data-recipient="shopkeeper"
                                 data-shop-id="<?= (int)$shop['shop_id'] ?>">
+                                <div>
+                                    <p class="feedback-recipient-type">Store experience</p>
                                 <h3><?= customerOrderConfirmationEscape($shop['shop_name']) ?></h3>
-                                <div class="star-rating" aria-label="Rating for <?= customerOrderConfirmationEscape($shop['shop_name']) ?>">
+                                </div>
+                                <fieldset class="feedback-rating">
+                                    <legend>Your rating <span class="feedback-required">Required</span></legend>
+                                    <div class="star-rating">
                                     <?php for ($rating = 5; $rating >= 1; $rating--): ?>
                                         <input id="feedback-shop-<?= (int)$shop['shop_id'] ?>-<?= $rating ?>" type="radio"
                                             name="rating" value="<?= $rating ?>" required>
                                         <label for="feedback-shop-<?= (int)$shop['shop_id'] ?>-<?= $rating ?>"
                                             data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
                                     <?php endfor; ?>
-                                </div>
+                                    </div>
+                                    <p class="feedback-rating-caption">
+                                        <span>1 = Not great</span>
+                                        <span class="feedback-rating-value" data-rating-value aria-live="polite">Select a star</span>
+                                        <span>5 = Excellent</span>
+                                    </p>
+                                </fieldset>
                                 <label class="feedback-concern" data-feedback-concern>
-                                    Tell us what went wrong
-                                    <textarea name="comment" maxlength="1000" placeholder="Add a concern for this store."></textarea>
+                                    <span class="feedback-concern-title">What could we improve? <small>Required for ratings below 3</small></span>
+                                    <textarea name="comment" maxlength="1000" placeholder="Tell us what happened so we can improve."></textarea>
                                 </label>
                                 <button type="submit">Send store feedback</button>
-                                <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+                                <p class="feedback-status" data-feedback-status role="status" aria-live="polite" aria-atomic="true"></p>
                             </form>
                         <?php endforeach; ?>
                         <form class="feedback-recipient" data-feedback-form data-recipient="delivery_partner">
+                            <div>
+                                <p class="feedback-recipient-type">Delivery partner experience</p>
                             <h3>Delivery partner</h3>
-                            <div class="star-rating" aria-label="Rating for delivery partner">
+                            </div>
+                            <fieldset class="feedback-rating">
+                                <legend>Your rating <span class="feedback-required">Required</span></legend>
+                                <div class="star-rating">
                                 <?php for ($rating = 5; $rating >= 1; $rating--): ?>
                                     <input id="feedback-driver-<?= $rating ?>" type="radio" name="rating" value="<?= $rating ?>" required>
                                     <label for="feedback-driver-<?= $rating ?>" data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
                                 <?php endfor; ?>
-                            </div>
+                                </div>
+                                <p class="feedback-rating-caption">
+                                    <span>1 = Not great</span>
+                                    <span class="feedback-rating-value" data-rating-value aria-live="polite">Select a star</span>
+                                    <span>5 = Excellent</span>
+                                </p>
+                            </fieldset>
                             <label class="feedback-concern" data-feedback-concern>
-                                Tell us what went wrong
-                                <textarea name="comment" maxlength="1000" placeholder="Add a concern for your delivery partner."></textarea>
+                                <span class="feedback-concern-title">What could we improve? <small>Required for ratings below 3</small></span>
+                                <textarea name="comment" maxlength="1000" placeholder="Tell us what happened so we can improve."></textarea>
                             </label>
                             <button type="submit">Send delivery feedback</button>
-                            <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+                            <p class="feedback-status" data-feedback-status role="status" aria-live="polite" aria-atomic="true"></p>
                         </form>
+                        </div>
                     </section>
                 <?php endif; ?>
 
@@ -502,7 +525,7 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
                         window.dispatchEvent(new Event('buddydukaan:feedback-available'));
                     }
                 }
-                partnerCard.hidden = pending;
+                partnerCard.hidden = pending || status === 'delivered';
                 if (pending) return;
                 partnerName.textContent = tracking.delivery_person_name || 'Delivery partner';
                 partnerStatus.textContent = labels[status] || labels.assigned;
@@ -544,8 +567,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
         }());
     </script>
 <?php endif; ?>
+<script src="/Maps/assets/map-drawer.js" defer></script>
 <script src="/cust/customer-push-notifications.js" defer></script>
 <script src="/Maps/assets/delivery-instructions.js" defer></script>
-<script src="/Maps/assets/order-feedback.js" defer></script>
+<script src="/Maps/assets/order-feedback.js?v=2" defer></script>
 </body>
 </html>

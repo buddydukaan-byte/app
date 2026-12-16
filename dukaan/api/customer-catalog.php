@@ -192,6 +192,143 @@ try {
         respond(200, ['success' => true, 'count' => $count, 'items' => $items]);
     }
 
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'add_order_to_cart') {
+        session_start();
+        $customerId = filter_var($_SESSION['customer_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$customerId || $customerId < 1) {
+            respond(401, ['success' => false, 'message' => 'Please sign in to reorder this purchase.']);
+        }
+
+        try {
+            $input = json_decode((string)file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            respond(400, ['success' => false, 'message' => 'Invalid request.']);
+        }
+        if (!is_array($input)) {
+            respond(400, ['success' => false, 'message' => 'Invalid request.']);
+        }
+
+        $orderId = filter_var($input['order_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionToken = $_SESSION['customer_order_history_csrf'] ?? null;
+        $requestToken = $input['csrf_token'] ?? null;
+        if (!$orderId || $orderId < 1) {
+            respond(422, ['success' => false, 'message' => 'Invalid order.']);
+        }
+        if (!is_string($sessionToken) || !is_string($requestToken)
+            || !hash_equals($sessionToken, $requestToken)) {
+            respond(403, ['success' => false, 'message' => 'This request expired. Reload order history and try again.']);
+        }
+        session_write_close();
+
+        $orderStatement = $pdo->prepare(
+            'SELECT id FROM customer_orders WHERE id = ? AND customer_id = ? LIMIT 1'
+        );
+        $orderStatement->execute([$orderId, $customerId]);
+        if ($orderStatement->fetchColumn() === false) {
+            respond(404, ['success' => false, 'message' => 'Order not found.']);
+        }
+
+        $orderItemsStatement = $pdo->prepare(
+            'SELECT product_id, shop_id, product_name, quantity
+             FROM customer_order_items
+             WHERE order_id = ?
+             ORDER BY id'
+        );
+        $orderItemsStatement->execute([$orderId]);
+        $orderItems = $orderItemsStatement->fetchAll(PDO::FETCH_ASSOC);
+        if ($orderItems === []) {
+            respond(422, ['success' => false, 'message' => 'This order has no products to add.']);
+        }
+
+        $availableProductStatement = $pdo->prepare(
+            'SELECT p.id, p.shop_id, p.stock_quantity,
+                    s.is_active, s.is_online,
+                    ' . ShopAvailability::presenceSql('s') . ' AS inbox_present
+             FROM products p
+             JOIN shops s ON s.id = p.shop_id
+             WHERE p.id = ? AND p.shop_id = ? AND p.is_active = TRUE
+             LIMIT 1'
+        );
+        $addItemStatement = $pdo->prepare(
+            'INSERT INTO cart_items (customer_id, product_id, shop_id, quantity)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT (customer_id, product_id) DO UPDATE SET
+                 quantity = cart_items.quantity + EXCLUDED.quantity,
+                 updated_at = NOW()
+             WHERE cart_items.quantity + EXCLUDED.quantity <= (
+                 SELECT stock_quantity
+                 FROM products
+                 WHERE id = EXCLUDED.product_id AND is_active = TRUE
+             )
+             RETURNING quantity'
+        );
+        $addedProducts = 0;
+        $unavailableProducts = [];
+
+        try {
+            $pdo->beginTransaction();
+            foreach ($orderItems as $item) {
+                $productId = (int)$item['product_id'];
+                $shopId = (int)$item['shop_id'];
+                $quantity = (int)$item['quantity'];
+                $productName = (string)$item['product_name'];
+
+                $availableProductStatement->execute([$productId, $shopId]);
+                $product = $availableProductStatement->fetch(PDO::FETCH_ASSOC);
+                $availableProductStatement->closeCursor();
+                if (!$product || !ShopAvailability::isAvailable($product)) {
+                    $unavailableProducts[] = [
+                        'name' => $productName,
+                        'reason' => 'The original store or product is no longer available.',
+                    ];
+                    continue;
+                }
+                if ((int)$product['stock_quantity'] < $quantity) {
+                    $unavailableProducts[] = [
+                        'name' => $productName,
+                        'reason' => 'There is not enough stock for the original quantity.',
+                    ];
+                    continue;
+                }
+
+                $addItemStatement->execute([$customerId, $productId, $shopId, $quantity]);
+                $addedQuantity = $addItemStatement->fetchColumn();
+                $addItemStatement->closeCursor();
+                if ($addedQuantity === false) {
+                    $unavailableProducts[] = [
+                        'name' => $productName,
+                        'reason' => 'Adding this quantity would exceed the available stock in your cart.',
+                    ];
+                    continue;
+                }
+                $addedProducts++;
+            }
+
+            $countStatement = $pdo->prepare(
+                'SELECT COALESCE(SUM(quantity), 0) FROM cart_items WHERE customer_id = ?'
+            );
+            $countStatement->execute([$customerId]);
+            $cartCount = (int)$countStatement->fetchColumn();
+            $pdo->commit();
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Customer order could not be added to cart: ' . $exception->getMessage());
+            respond(500, ['success' => false, 'message' => 'Could not add this order to your cart. Please try again.']);
+        }
+
+        respond($addedProducts > 0 ? 200 : 409, [
+            'success' => $addedProducts > 0,
+            'message' => $addedProducts > 0
+                ? 'Added ' . $addedProducts . ' product' . ($addedProducts === 1 ? '' : 's') . ' to your cart.'
+                : 'No products from this order could be added.',
+            'added_products' => $addedProducts,
+            'unavailable_products' => $unavailableProducts,
+            'cart_count' => $cartCount,
+        ]);
+    }
+
         // Add to cart
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'add_to_cart') {
             session_start();

@@ -21,6 +21,7 @@
     const distanceValue = document.getElementById('distance-value');
     const statusChip = document.getElementById('status-chip');
     const orderReference = document.getElementById('order-reference');
+    const driverCard = document.getElementById('driver-card');
     const driverName = document.getElementById('driver-name');
     const driverCall = document.getElementById('driver-call');
     const lastUpdated = document.getElementById('last-updated');
@@ -312,6 +313,9 @@
             if (tracking.status === 'delivered') {
                 window.dispatchEvent(new Event('buddydukaan:feedback-available'));
             }
+        }
+        if (mode === 'customer' && driverCard) {
+            driverCard.hidden = tracking.status === 'delivered';
         }
         if (mode === 'driver' && deliveryInstructionsCard) {
             const instructions = tracking.customer_instructions || {};

@@ -69,6 +69,22 @@ if ($categoryNameJson === false) {
             text-decoration: none;
             white-space: nowrap;
         }
+        .category-back-link {
+            width: 44px;
+            height: 44px;
+            display: inline-grid;
+            place-items: center;
+            flex: 0 0 auto;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            color: var(--green-dark);
+            background: #fff;
+            text-decoration: none;
+            transition: background .15s ease, border-color .15s ease;
+        }
+        .category-back-link:hover { border-color: var(--green); background: var(--green-soft); text-decoration: none; }
+        .category-back-link:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+        .category-back-link svg { width: 19px; height: 19px; }
         .brand-mark {
             width: 38px;
             height: 38px;
@@ -457,6 +473,11 @@ if ($categoryNameJson === false) {
 <body>
     <header class="site-header">
         <div class="header-inner">
+            <a class="category-back-link" href="/index.php" aria-label="Back to home" title="Back to home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                </svg>
+            </a>
             <a class="brand" href="/index.php" aria-label="BuddyDukaan home">
                 <span class="brand-mark" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -571,14 +592,18 @@ if ($categoryNameJson === false) {
         const variantDialogCancel = document.getElementById('variantDialogCancel');
         const locationCacheKey = 'buddydukaan-shop-location';
         const cartQuantities = new Map();
+        const serverCartQuantities = new Map();
         const productControls = new Map();
         const busyProducts = new Set();
+        const touchedProducts = new Set();
         const productTypeGrids = new Map();
         const typeImageCacheKey = 'buddydukaan-product-type-images';
         const typeImageCacheTtl = 30 * 60 * 1000;
         const typeImageSelections = readTypeImageSelections();
         const pageSize = 48;
         let selectedLocation = null;
+        let serverCartCount = 0;
+        let cartStateReady = false;
         let offset = 0;
         let loading = false;
         let hasMore = false;
@@ -589,6 +614,14 @@ if ($categoryNameJson === false) {
 
         function setCartCount(count) {
             cartCount.textContent = String(Number(count) || 0);
+        }
+
+        function renderCartCount() {
+            let count = serverCartCount;
+            for (const [productId, quantity] of cartQuantities) {
+                count += quantity - (serverCartQuantities.get(productId) || 0);
+            }
+            setCartCount(count);
         }
 
         function restoreLocationLabel() {
@@ -847,15 +880,13 @@ if ($categoryNameJson === false) {
             product = variants[0];
             const productId = String(product.id);
             const quantity = cartQuantities.get(productId) || 0;
-            const busy = busyProducts.has(productId);
             control.replaceChildren();
 
             if (quantity === 0) {
                 const addButton = document.createElement('button');
                 addButton.type = 'button';
                 addButton.className = 'add-button';
-                addButton.textContent = busy ? 'Adding...' : 'ADD';
-                addButton.disabled = busy;
+                addButton.textContent = 'ADD';
                 addButton.addEventListener('click', () => openVariantDialog(productGroup));
                 control.appendChild(addButton);
                 return;
@@ -868,7 +899,6 @@ if ($categoryNameJson === false) {
             decreaseButton.className = 'quantity-button';
             decreaseButton.textContent = '−';
             decreaseButton.setAttribute('aria-label', `Decrease ${product.name} quantity`);
-            decreaseButton.disabled = busy;
             decreaseButton.addEventListener('click', () => changeProductQuantity(product, quantity - 1));
 
             const value = document.createElement('span');
@@ -881,7 +911,7 @@ if ($categoryNameJson === false) {
             increaseButton.className = 'quantity-button';
             increaseButton.textContent = '+';
             increaseButton.setAttribute('aria-label', `Increase ${product.name} quantity`);
-            increaseButton.disabled = busy || quantity >= Number(product.stock_quantity);
+            increaseButton.disabled = quantity >= Number(product.stock_quantity);
             increaseButton.addEventListener('click', () => changeProductQuantity(product, quantity + 1));
 
             stepper.append(decreaseButton, value, increaseButton);
@@ -1165,51 +1195,106 @@ if ($categoryNameJson === false) {
 
         async function changeProductQuantity(product, targetQuantity) {
             const productId = String(product.id);
-            if (busyProducts.has(productId)) return;
             const currentQuantity = cartQuantities.get(productId) || 0;
             const entry = productControls.get(productId);
             if (!entry) return;
             entry.product = product;
 
-            busyProducts.add(productId);
+            const stockQuantity = Number(product.stock_quantity);
+            const nextQuantity = Math.max(0, Math.min(
+                Number.isFinite(stockQuantity) ? stockQuantity : 0,
+                Math.trunc(Number(targetQuantity) || 0)
+            ));
+            if (nextQuantity === currentQuantity) return;
+
+            touchedProducts.add(productId);
+            if (nextQuantity === 0) {
+                cartQuantities.delete(productId);
+            } else {
+                cartQuantities.set(productId, nextQuantity);
+            }
+            renderCartCount();
             entry.status.textContent = '';
             renderCartControl(product, entry.control, entry.status);
-            const action = targetQuantity === 0
-                ? 'remove_from_cart'
-                : currentQuantity === 0 ? 'add_to_cart' : 'update_cart';
-            const body = {
-                product_id: product.id,
-                ...(action === 'remove_from_cart' ? {} : { quantity: action === 'add_to_cart' ? 1 : targetQuantity })
-            };
+            if (cartStateReady) synchronizeCartQuantity(product, entry);
+        }
 
+        async function synchronizeCartQuantity(product, entry) {
+            const productId = String(product.id);
+            if (busyProducts.has(productId)) return;
+
+            busyProducts.add(productId);
+            let redirectingForLogin = false;
             try {
-                const response = await fetch(catalogEndpoint + '?action=' + action, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                const result = await response.json();
-                if (response.status === 401) {
-                    if (!window.CustomerPendingCart.begin(action, product.id, body.quantity || 0)) {
-                        entry.status.textContent = 'Could not save this cart action. Please try again.';
+                while (true) {
+                    const serverQuantity = serverCartQuantities.get(productId) || 0;
+                    const targetQuantity = cartQuantities.get(productId) || 0;
+                    if (targetQuantity === serverQuantity) break;
+
+                    const action = targetQuantity === 0
+                        ? 'remove_from_cart'
+                        : serverQuantity === 0 ? 'add_to_cart' : 'update_cart';
+                    const body = {
+                        product_id: product.id,
+                        ...(action === 'remove_from_cart' ? {} : { quantity: targetQuantity })
+                    };
+                    const response = await fetch(catalogEndpoint + '?action=' + action, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    const result = await response.json();
+                    if (response.status === 401) {
+                        const latestTarget = cartQuantities.get(productId) || 0;
+                        if (latestTarget > 0 || serverQuantity > 0) {
+                            const pendingAction = latestTarget === 0
+                                ? 'remove_from_cart'
+                                : serverQuantity === 0 ? 'add_to_cart' : 'update_cart';
+                            if (!window.CustomerPendingCart.begin(
+                                pendingAction,
+                                product.id,
+                                pendingAction === 'remove_from_cart' ? 0 : latestTarget
+                            )) {
+                                throw new Error('Could not save this cart action. Please try again.');
+                            }
+                            redirectingForLogin = true;
+                        }
+                        return;
                     }
-                    return;
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Could not update your cart.');
+                    }
+
+                    const savedQuantity = action === 'remove_from_cart'
+                        ? 0
+                        : action === 'add_to_cart'
+                            ? Number(result.quantity) || targetQuantity
+                            : targetQuantity;
+                    serverCartCount += savedQuantity - serverQuantity;
+                    if (savedQuantity === 0) {
+                        serverCartQuantities.delete(productId);
+                    } else {
+                        serverCartQuantities.set(productId, savedQuantity);
+                    }
+                    renderCartCount();
                 }
-                if (!response.ok || !result.success) {
-                    throw new Error(result.message || 'Could not update your cart.');
-                }
-                if (targetQuantity === 0) {
-                    cartQuantities.delete(productId);
-                } else {
-                    cartQuantities.set(productId, Number(result.quantity) || targetQuantity);
-                }
-                setCartCount(result.cart_count);
             } catch (error) {
                 console.error('Could not update product quantity:', error);
+                const serverQuantity = serverCartQuantities.get(productId) || 0;
+                if (serverQuantity === 0) {
+                    cartQuantities.delete(productId);
+                } else {
+                    cartQuantities.set(productId, serverQuantity);
+                }
+                renderCartCount();
                 entry.status.textContent = error.message || 'Could not update your cart.';
             } finally {
                 busyProducts.delete(productId);
                 renderCartControl(product, entry.control, entry.status);
+                if (!redirectingForLogin
+                    && (cartQuantities.get(productId) || 0) !== (serverCartQuantities.get(productId) || 0)) {
+                    synchronizeCartQuantity(product, entry);
+                }
             }
         }
 
@@ -1235,21 +1320,51 @@ if ($categoryNameJson === false) {
                 if (!cartResponse.ok || !cartResult.success) {
                     throw new Error(cartResult.message || 'Could not load your cart.');
                 }
-                setCartCount(cartResult.count);
+                const preInitializationQuantities = new Map();
+                for (const productId of touchedProducts) {
+                    preInitializationQuantities.set(productId, cartQuantities.get(productId) || 0);
+                }
+                cartQuantities.clear();
+                serverCartQuantities.clear();
                 if (Array.isArray(cartResult.items)) {
                     for (const item of cartResult.items) {
                         const quantity = Number(item.quantity);
                         if (Number.isInteger(quantity) && quantity > 0) {
-                            cartQuantities.set(String(item.product_id), quantity);
+                            const productId = String(item.product_id);
+                            cartQuantities.set(productId, quantity);
+                            serverCartQuantities.set(productId, quantity);
                         }
                     }
                 }
+                serverCartCount = Number(cartResult.count) || 0;
+                for (const [productId, optimisticDelta] of preInitializationQuantities) {
+                    const quantity = Math.max(
+                        0,
+                        (serverCartQuantities.get(productId) || 0) + optimisticDelta
+                    );
+                    if (quantity === 0) {
+                        cartQuantities.delete(productId);
+                    } else {
+                        cartQuantities.set(productId, quantity);
+                    }
+                }
+                renderCartCount();
                 for (const entry of productControls.values()) {
-                    renderCartControl(entry.productGroup, entry.control, entry.status);
+                    renderCartControl(entry.product, entry.control, entry.status);
                 }
                 await window.CustomerPendingCart.resume();
             } catch (error) {
                 console.error('Could not initialize account and cart controls:', error);
+            } finally {
+                cartStateReady = true;
+                renderCartCount();
+                for (const productId of touchedProducts) {
+                    const entry = productControls.get(productId);
+                    if (entry && (cartQuantities.get(productId) || 0)
+                        !== (serverCartQuantities.get(productId) || 0)) {
+                        synchronizeCartQuantity(entry.product, entry);
+                    }
+                }
             }
         }
 

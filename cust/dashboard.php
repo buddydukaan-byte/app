@@ -66,11 +66,29 @@ if (!$customer) {
             display: inline-flex;
             align-items: center;
             gap: 10px;
+            min-width: 0;
             color: var(--green-dark);
             font-size: 1.25rem;
             font-weight: 800;
             text-decoration: none;
         }
+        .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dashboard-back-link {
+            width: 44px;
+            height: 44px;
+            display: inline-grid;
+            place-items: center;
+            flex: 0 0 auto;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            color: var(--green-dark);
+            background: #fff;
+            text-decoration: none;
+            transition: background .15s ease, border-color .15s ease;
+        }
+        .dashboard-back-link:hover { border-color: var(--green); background: var(--green-soft); text-decoration: none; }
+        .dashboard-back-link:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+        .dashboard-back-link svg { width: 19px; height: 19px; }
         .brand-mark {
             width: 36px;
             height: 36px;
@@ -86,6 +104,40 @@ if (!$customer) {
             align-items: center;
             gap: 16px;
         }
+        .account-menu { display: none; position: relative; }
+        .account-menu summary { list-style: none; cursor: pointer; }
+        .account-menu summary::-webkit-details-marker { display: none; }
+        .account-menu-toggle {
+            width: 44px;
+            height: 44px;
+            display: inline-grid;
+            place-items: center;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            color: var(--green-dark);
+            background: #fff;
+        }
+        .account-menu-toggle:hover { border-color: var(--green); background: var(--green-soft); }
+        .account-menu-toggle:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+        .account-menu-toggle svg { width: 21px; height: 21px; }
+        .account-menu-panel {
+            position: absolute;
+            top: calc(100% + 8px);
+            right: 0;
+            z-index: 10;
+            width: min(260px, calc(100vw - 24px));
+            display: grid;
+            gap: 14px;
+            padding: 16px;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            background: #fff;
+            box-shadow: var(--shadow);
+        }
+        .account-menu-panel .user-info { min-width: 0; text-align: left; }
+        .account-menu-panel .user-name,
+        .account-menu-panel .user-phone { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .account-menu-panel .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
         .user-info {
             text-align: right;
         }
@@ -209,9 +261,28 @@ if (!$customer) {
         .empty-state p { margin: 0 0 16px; }
 
         @media (max-width: 640px) {
-            .header-inner { flex-wrap: wrap; gap: 12px; }
-            .user-info { display: none; }
+            .header-inner {
+                display: flex;
+                gap: 8px;
+                padding: 8px 12px;
+            }
+            .dashboard-back-link { width: 40px; height: 40px; }
+            .brand { min-width: 0; gap: 7px; font-size: 1rem; }
+            .brand-mark { width: 34px; height: 34px; flex: 0 0 auto; }
+            .user-menu {
+                display: flex;
+                min-width: 0;
+                gap: 8px;
+            }
+            .user-menu > .user-info,
+            .user-menu > .btn { display: none; }
+            .account-menu { display: block; }
             .dashboard-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 380px) {
+            .header-inner { gap: 6px; padding-right: 10px; padding-left: 10px; }
+            .user-menu { gap: 6px; }
         }
     </style>
     <link rel="stylesheet" href="/cust/theme.css?v=5">
@@ -221,6 +292,11 @@ if (!$customer) {
 <body>
     <header class="site-header">
         <div class="header-inner">
+            <a class="dashboard-back-link" href="/index.php" aria-label="Back to home" title="Back to home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                </svg>
+            </a>
             <a class="brand" href="/index.php" aria-label="BuddyDukaan home">
                 <span class="brand-mark" aria-hidden="true">
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -228,7 +304,7 @@ if (!$customer) {
                         <path d="M5 9v12h14V9M9 21v-7h6v7"></path>
                     </svg>
                 </span>
-                BuddyDukaan
+                <span class="brand-name">BuddyDukaan</span>
             </a>
             <div class="user-menu">
                 <div class="user-info">
@@ -243,6 +319,20 @@ if (!$customer) {
                     <span class="customer-cart-count" data-customer-cart-count hidden>0</span>
                 </a>
                 <a href="/cust/logout.php" class="btn btn-secondary">Logout</a>
+                <details class="account-menu">
+                    <summary class="account-menu-toggle" aria-label="Account options" title="Account options">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                            <path d="M4 6h16M4 12h16M4 18h16"></path>
+                        </svg>
+                    </summary>
+                    <div class="account-menu-panel">
+                        <div class="user-info">
+                            <div class="user-name"><?= htmlspecialchars($customer['full_name'] ?? 'Customer') ?></div>
+                            <div class="user-phone"><?= htmlspecialchars($customer['phone'] ?? '') ?></div>
+                        </div>
+                        <a href="/cust/logout.php" class="btn btn-secondary">Logout</a>
+                    </div>
+                </details>
             </div>
         </div>
     </header>

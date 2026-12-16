@@ -421,6 +421,26 @@ $googleMapsMapIdJson = json_encode(
             gap: 16px;
             margin-bottom: 24px;
         }
+        .cart-title {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            min-width: 0;
+        }
+        .cart-back-link {
+            width: 44px;
+            height: 44px;
+            display: inline-grid;
+            place-items: center;
+            flex: 0 0 auto;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            color: var(--green-dark);
+            background: var(--surface);
+            text-decoration: none;
+        }
+        .cart-back-link:hover { background: var(--canvas); text-decoration: none; }
+        .cart-back-link svg { width: 19px; height: 19px; }
         .cart-header h1 { margin: 0; font-size: 1.75rem; }
         .cart-header p { margin: 5px 0 0; color: var(--muted); font-size: .9rem; }
         .cart-item-count {
@@ -785,9 +805,17 @@ $googleMapsMapIdJson = json_encode(
 
     <main>
         <div class="cart-header">
-            <div>
-                <h1>Shopping Cart</h1>
-                <p>Compare store prices, confirm your delivery address, and review the total.</p>
+            <div class="cart-title">
+                <a href="/index.php" class="cart-back-link" id="cartBackLink"
+                   aria-label="Go back to the previous page" title="Go back to the previous page">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                    </svg>
+                </a>
+                <div>
+                    <h1>Shopping Cart</h1>
+                    <p>Compare store prices, confirm your delivery address, and review the total.</p>
+                </div>
             </div>
             <span class="cart-item-count" id="cartItemCount"><?= $cartQuantity ?> item<?= $cartQuantity !== 1 ? 's' : '' ?></span>
             <a href="/index.php" class="btn btn-secondary">Continue Shopping</a>
@@ -1027,11 +1055,21 @@ $googleMapsMapIdJson = json_encode(
     <script>
         const cartData = window.cartItemsData || [];
         const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+        const cartBackLink = document.getElementById('cartBackLink');
+        if (cartBackLink) {
+            cartBackLink.addEventListener('click', event => {
+                if (window.history.length > 1) {
+                    event.preventDefault();
+                    window.history.back();
+                }
+            });
+        }
         const minimumFreeDeliverySubtotal =
             Number(window.cartDeliveryPricing.minimum_free_delivery_subtotal);
         const deliveryFeeBelowMinimum =
             Number(window.cartDeliveryPricing.customer_delivery_fee_below_minimum);
         const cartItemElements = new Map();
+        const quantitySyncs = new Map();
         let deliveryLocation = null;
         let selectedDeliveryAddressId = '';
         let deliveryQuote = null;
@@ -1654,33 +1692,66 @@ $googleMapsMapIdJson = json_encode(
             const increaseButton = article.querySelector('.increase-btn');
             const quantityValue = article.querySelector('.quantity-value');
             const removeButton = article.querySelector('.remove-btn');
-            async function updateQuantity(newQuantity) {
-                decreaseButton.disabled = true;
-                increaseButton.disabled = true;
+            function renderQuantity() {
+                quantityValue.textContent = String(item.quantity);
+                decreaseButton.disabled = item.quantity <= 1;
+                increaseButton.disabled = item.quantity >= Number(article.dataset.stock);
+            }
+
+            async function synchronizeQuantity(syncState) {
+                let errorMessage = '';
                 try {
-                    const response = await fetch('/dukaan/api/customer-catalog.php?action=update_cart', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ product_id: item.product_id, quantity: newQuantity })
-                    });
-                    const result = await response.json();
-                    if (!result.success) {
-                        alert(result.message || 'Failed to update quantity');
-                        return;
+                    while (syncState.confirmedQuantity !== item.quantity) {
+                        const targetQuantity = item.quantity;
+                        const response = await fetch('/dukaan/api/customer-catalog.php?action=update_cart', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: JSON.stringify({ product_id: item.product_id, quantity: targetQuantity })
+                        });
+                        const result = await response.json();
+                        if (!response.ok || !result.success) {
+                            throw new Error(result.message || 'Failed to update quantity.');
+                        }
+                        syncState.confirmedQuantity = targetQuantity;
                     }
-                    item.quantity = newQuantity;
-                    quantityValue.textContent = String(newQuantity);
-                    decreaseButton.disabled = newQuantity <= 1;
-                    increaseButton.disabled = newQuantity >= Number(article.dataset.stock);
-                    buildOfferOptions(item);
-                    await refreshOptimization();
-                    await updateCartCount();
                 } catch (error) {
                     console.error('Update quantity failed:', error);
-                    alert('Failed to update quantity');
+                    errorMessage = error.message || 'Failed to update quantity.';
+                    item.quantity = syncState.confirmedQuantity;
+                    renderQuantity();
+                    updateSummary();
                 } finally {
-                    decreaseButton.disabled = item.quantity <= 1;
-                    increaseButton.disabled = item.quantity >= Number(article.dataset.stock);
+                    quantitySyncs.delete(item.product_id);
+                    removeButton.disabled = false;
+                }
+
+                buildOfferOptions(item);
+                updateSummary();
+                await refreshOptimization();
+                if (errorMessage) setAddressStatus(errorMessage, true);
+            }
+
+            function updateQuantity(newQuantity) {
+                const stock = Number(article.dataset.stock);
+                const targetQuantity = Math.max(1, Math.min(
+                    Number.isFinite(stock) ? stock : 1,
+                    Math.trunc(Number(newQuantity) || 1)
+                ));
+                if (targetQuantity === item.quantity) return;
+
+                const confirmedQuantity = item.quantity;
+                item.quantity = targetQuantity;
+                renderQuantity();
+                optimizationRequestId += 1;
+                deliveryQuote = null;
+                updateSummary();
+
+                let syncState = quantitySyncs.get(item.product_id);
+                if (!syncState) {
+                    syncState = { confirmedQuantity };
+                    quantitySyncs.set(item.product_id, syncState);
+                    removeButton.disabled = true;
+                    synchronizeQuantity(syncState);
                 }
             }
             decreaseButton.addEventListener('click', () => {
