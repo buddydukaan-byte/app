@@ -4,6 +4,8 @@ $confirmation = file_get_contents(__DIR__ . '/../cust/order-confirmation.php');
 $cart = file_get_contents(__DIR__ . '/../cust/cart.php');
 $trackingService = file_get_contents(__DIR__ . '/../Maps/TrackingService.php');
 $trackingScript = file_get_contents(__DIR__ . '/../Maps/assets/tracking.js');
+$feedbackScript = file_get_contents(__DIR__ . '/../Maps/assets/order-feedback.js');
+$feedbackCss = file_get_contents(__DIR__ . '/../Maps/assets/order-feedback.css');
 $routeService = file_get_contents(__DIR__ . '/../Maps/RouteService.php');
 $trackingCss = file_get_contents(__DIR__ . '/../Maps/assets/tracking.css');
 $customerMap = file_get_contents(__DIR__ . '/../Maps/customer.php');
@@ -18,7 +20,8 @@ $mapsCommon = file_get_contents(__DIR__ . '/../Maps/_common.php');
 $profileImageMigration = file_get_contents(__DIR__ . '/../database/delivery_partner_profile_image.sql');
 
 if ($confirmation === false || $cart === false || $trackingService === false
-    || $trackingScript === false || $routeService === false || $trackingCss === false || $customerMap === false
+    || $trackingScript === false || $feedbackScript === false || $feedbackCss === false
+    || $routeService === false || $trackingCss === false || $customerMap === false
     || $driverMap === false
     || $customerPushScript === false
     || $customerPushSender === false || $customerPushApi === false
@@ -178,6 +181,32 @@ if (str_contains($trackingScript, 'DirectionsService')
     throw new RuntimeException('Legacy Google Directions API usage must not remain.');
 }
 
+if (!str_contains($customerMap, 'id="driver-card" class="driver-card"')
+    || !str_contains($trackingScript, "driverCard.hidden = tracking.status === 'delivered';")
+    || !str_contains($trackingCss, '.driver-card[hidden] { display: none; }')
+    || !str_contains($confirmation, 'in_array($order[\'tracking_status\'], [\'pending_partner_acceptance\', \'delivered\'], true)')
+    || !str_contains($confirmation, "partnerCard.hidden = pending || status === 'delivered';")) {
+    throw new RuntimeException('Delivery-person details must be hidden after delivery.');
+}
+
+if (!str_contains($customerMap, 'class="tracking-back-link" href="/cust/history.php"')
+    || !str_contains($customerMap, 'aria-label="Back to order history"')) {
+    throw new RuntimeException('Customer tracking must link back to order history.');
+}
+
+foreach ([$confirmation, $customerMap] as $feedbackPage) {
+    if (!str_contains($feedbackPage, '/Maps/assets/order-feedback.css?v=1')
+        || !str_contains($feedbackPage, '<fieldset class="feedback-rating">')
+        || !str_contains($feedbackPage, 'data-rating-value')) {
+        throw new RuntimeException('Modern accessible feedback controls are missing from a customer page.');
+    }
+}
+if (!str_contains($feedbackCss, '.star-rating input:focus-visible + label')
+    || !str_contains($feedbackCss, '.feedback-recipient button[type="submit"]')
+    || !str_contains($feedbackScript, 'ratingValue.textContent = rating > 0 ? `${rating} out of 5` : \'Select a star\';')) {
+    throw new RuntimeException('Accessible feedback styling or rating confirmation is missing.');
+}
+
 foreach (['$isEmbed', 'tracking-app<?= $isEmbed', "'embed'", 'data-route-color="#111111"', 'data-map-style="cart"'] as $fragment) {
     if (!str_contains($customerMap, $fragment)) {
         throw new RuntimeException('Map embed fragment is missing: ' . $fragment);
@@ -236,7 +265,7 @@ foreach (['$isEmbed', 'tracking-app<?= $isEmbed', "'embed'", 'data-route-color="
                     throw new RuntimeException('The header subtitle must be removed.');
                 }
 
-                foreach (['linear-gradient(135deg, #187a45, #105d34)', 'transition: transform .18s ease', 'content: "→"'] as $fragment) {
+                foreach (['linear-gradient(135deg, var(--green), var(--green-dark))', 'transition: transform .18s ease', 'content: "→"'] as $fragment) {
                     if (!str_contains($confirmation, $fragment)) {
                         throw new RuntimeException('Modern Continue Shopping style fragment is missing: ' . $fragment);
                     }

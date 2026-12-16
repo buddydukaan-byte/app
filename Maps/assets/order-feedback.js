@@ -12,6 +12,7 @@
         if (!status) return;
         status.textContent = message;
         status.style.color = isError ? '#9c3932' : '#647168';
+        status.dataset.error = isError ? 'true' : 'false';
     }
 
     async function request(payload) {
@@ -34,6 +35,8 @@
         labels.forEach((label) => {
             label.classList.toggle('is-selected', Number(label.dataset.star) <= rating);
         });
+        const ratingValue = form.querySelector('[data-rating-value]');
+        if (ratingValue) ratingValue.textContent = rating > 0 ? `${rating} out of 5` : 'Select a star';
     }
 
     function updateConcern(form, rating) {
@@ -68,6 +71,7 @@
             }
             const allFeedback = result.feedback || {};
             forms.forEach((form) => {
+                if (form.dataset.feedbackDirty === 'true') return;
                 const recipientType = form.dataset.recipient;
                 const shopId = Number(form.dataset.shopId || 0);
                 const feedback = recipientType === 'delivery_partner'
@@ -85,10 +89,14 @@
         if (button) button.dataset.defaultLabel = button.textContent;
         form.querySelectorAll('[name="rating"]').forEach((input) => {
             input.addEventListener('change', () => {
+                form.dataset.feedbackDirty = 'true';
                 const rating = Number(input.value);
                 updateStars(form, rating);
                 updateConcern(form, rating);
             });
+        });
+        form.querySelector('[name="comment"]')?.addEventListener('input', () => {
+            form.dataset.feedbackDirty = 'true';
         });
 
         form.addEventListener('submit', async (event) => {

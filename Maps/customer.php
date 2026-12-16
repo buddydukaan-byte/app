@@ -40,7 +40,10 @@ $mapsCsrfToken = mapsCsrfToken();
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#17613a">
     <title>Track your delivery | BuddyDukaan</title>
-    <link rel="stylesheet" href="/Maps/assets/tracking.css">
+    <link rel="stylesheet" href="/Maps/assets/tracking.css?v=3">
+    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <link rel="stylesheet" href="/Maps/assets/order-feedback.css?v=1">
+    <script src="/cust/theme.js?v=4" defer></script>
 </head>
 <body>
 <?php if ($tracking === null): ?>
@@ -67,11 +70,18 @@ $mapsCsrfToken = mapsCsrfToken();
         data-route-color="#111111"
         data-map-style="cart"
     >
-        <?php if (!$isEmbed && !in_array($tracking['status'], ['delivered', 'cancelled'], true)): ?>
+        <?php if (!$isEmbed): ?>
         <header class="tracking-header">
+            <a class="tracking-back-link" href="/cust/history.php" aria-label="Back to order history" title="Back to order history">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M19 12H5M12 19l-7-7 7-7"></path>
+                </svg>
+            </a>
             <a class="brand" href="/cust/dashboard.php"><span class="brand-mark">B</span><span>BuddyDukaan <small>Order tracking</small></span></a>
             <div class="header-actions">
+                <?php if (!in_array($tracking['status'], ['delivered', 'cancelled'], true)): ?>
                 <span class="live-pill"><i></i> Delivery updates</span>
+                <?php endif; ?>
                 <a class="header-link" href="/cust/dashboard.php">Customer dashboard</a>
             </div>
         </header>
@@ -94,7 +104,7 @@ $mapsCsrfToken = mapsCsrfToken();
                         <div><span class="muted">Estimated arrival</span><strong id="eta-value">Calculating route…</strong></div>
                         <span id="distance-value" class="distance-value"></span>
                     </div>
-                    <div class="driver-card">
+                    <div id="driver-card" class="driver-card" <?= $tracking['status'] === 'delivered' ? 'hidden' : '' ?>>
                         <span class="driver-avatar">✦</span>
                         <span><small>Your delivery person</small><strong id="driver-name">Waiting for assignment</strong></span>
                         <span id="last-updated" class="last-updated">Waiting for location</span>
@@ -115,7 +125,8 @@ $mapsCsrfToken = mapsCsrfToken();
                 </section>
             </aside>
             <?php endif; ?>
-            <section class="map-stage" aria-label="Interactive delivery map">
+            <section class="map-stage" aria-label="Interactive delivery map"
+                <?= !$isEmbed ? 'data-map-drawer data-map-drawer-content' : '' ?>>
                 <div id="tracking-map" class="tracking-map"></div>
                 <?php if ($isEmbed): ?>
                 <?php endif; ?>
@@ -131,6 +142,15 @@ $mapsCsrfToken = mapsCsrfToken();
                         </svg>
                     </button>
                 </div>
+                <?php if (!$isEmbed): ?>
+                <button class="map-drawer-toggle" type="button" data-map-drawer-toggle
+                    aria-controls="tracking-map" aria-expanded="false" aria-label="Expand map">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"></path>
+                    </svg>
+                    <span data-map-drawer-label>Show map</span>
+                </button>
+                <?php endif; ?>
             </section>
         </main>
         <?php if (!$isEmbed): ?>
@@ -166,58 +186,83 @@ $mapsCsrfToken = mapsCsrfToken();
         </section>
         <?php endif; ?>
         <?php if (!$isEmbed): ?>
-        <section class="feedback-panel customer-feedback-panel" data-order-feedback
+        <section class="feedback-panel customer-feedback-panel" data-order-feedback aria-labelledby="order-feedback-title"
             data-api="/Maps/api/order-feedback.php?id=<?= (int)$tracking['id'] ?>"
             data-csrf="<?= mapsEscape($mapsCsrfToken) ?>"
             <?= $tracking['status'] !== 'delivered' ? 'hidden' : '' ?>>
-            <div class="panel-heading">
-                <p class="eyebrow">ORDER FEEDBACK</p>
-                <h2>How was your order?</h2>
-                <p class="muted">Rate each store separately, then rate your delivery partner.</p>
+            <div class="feedback-heading">
+                <p class="feedback-eyebrow">ORDER FEEDBACK</p>
+                <h2 id="order-feedback-title">How was your order?</h2>
+                <p>Please share your genuine experience. Your feedback helps us to improve the store's and delivery experience.</p>
             </div>
+            <div class="feedback-grid">
             <?php foreach ($feedbackStores as $store): ?>
                     <form class="feedback-recipient" data-feedback-form data-recipient="shopkeeper"
                         data-shop-id="<?= (int)$store['shop_id'] ?>">
+                        <div>
+                            <p class="feedback-recipient-type">Store experience</p>
                         <h3><?= mapsEscape($store['store_name']) ?></h3>
-                        <div class="star-rating" aria-label="Rating for <?= mapsEscape($store['store_name']) ?>">
+                        </div>
+                        <fieldset class="feedback-rating">
+                            <legend>Your rating <span class="feedback-required">Required</span></legend>
+                            <div class="star-rating">
                             <?php for ($rating = 5; $rating >= 1; $rating--): ?>
                                 <input id="map-feedback-shop-<?= (int)$store['shop_id'] ?>-<?= $rating ?>" type="radio"
                                     name="rating" value="<?= $rating ?>" required>
                                 <label for="map-feedback-shop-<?= (int)$store['shop_id'] ?>-<?= $rating ?>"
                                     data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
                             <?php endfor; ?>
-                        </div>
+                            </div>
+                            <p class="feedback-rating-caption">
+                                <span>1 = Not great</span>
+                                <span class="feedback-rating-value" data-rating-value aria-live="polite">Select a star</span>
+                                <span>5 = Excellent</span>
+                            </p>
+                        </fieldset>
                         <label class="feedback-concern" data-feedback-concern>
-                            Tell us what went wrong
-                            <textarea name="comment" maxlength="1000" placeholder="Add a concern for this store."></textarea>
+                            <span class="feedback-concern-title">What could we improve? <small>Required for ratings below 3</small></span>
+                            <textarea name="comment" maxlength="1000" placeholder="Tell us what happened so we can improve."></textarea>
                         </label>
                         <button type="submit">Send store feedback</button>
-                        <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+                        <p class="feedback-status" data-feedback-status role="status" aria-live="polite" aria-atomic="true"></p>
                     </form>
             <?php endforeach; ?>
             <form class="feedback-recipient" data-feedback-form data-recipient="delivery_partner">
+                <div>
+                    <p class="feedback-recipient-type">Delivery partner experience</p>
                 <h3>Delivery partner</h3>
-                <div class="star-rating" aria-label="Rating for delivery partner">
+                </div>
+                <fieldset class="feedback-rating">
+                    <legend>Your rating <span class="feedback-required">Required</span></legend>
+                    <div class="star-rating">
                     <?php for ($rating = 5; $rating >= 1; $rating--): ?>
                         <input id="map-feedback-driver-<?= $rating ?>" type="radio" name="rating" value="<?= $rating ?>" required>
                         <label for="map-feedback-driver-<?= $rating ?>" data-star="<?= $rating ?>" aria-label="<?= $rating ?> stars">★</label>
                     <?php endfor; ?>
-                </div>
+                    </div>
+                    <p class="feedback-rating-caption">
+                        <span>1 = Not great</span>
+                        <span class="feedback-rating-value" data-rating-value aria-live="polite">Select a star</span>
+                        <span>5 = Excellent</span>
+                    </p>
+                </fieldset>
                 <label class="feedback-concern" data-feedback-concern>
-                    Tell us what went wrong
-                    <textarea name="comment" maxlength="1000" placeholder="Add a concern for your delivery partner."></textarea>
+                    <span class="feedback-concern-title">What could we improve? <small>Required for ratings below 3</small></span>
+                    <textarea name="comment" maxlength="1000" placeholder="Tell us what happened so we can improve."></textarea>
                 </label>
                 <button type="submit">Send delivery feedback</button>
-                <p class="feedback-status" data-feedback-status role="status" aria-live="polite"></p>
+                <p class="feedback-status" data-feedback-status role="status" aria-live="polite" aria-atomic="true"></p>
             </form>
+            </div>
             <a class="concern-link" href="/cust/order-concern.php?reference=<?= mapsEscape(rawurlencode($tracking['order_reference'])) ?>">Raise a concern or complaint</a>
         </section>
         <?php endif; ?>
     </div>
     <script id="tracking-initial" type="application/json"><?= $initialData ?></script>
-    <script src="/Maps/assets/tracking.js" defer></script>
+    <script src="/Maps/assets/tracking.js?v=2" defer></script>
     <script src="/Maps/assets/delivery-instructions.js" defer></script>
-    <script src="/Maps/assets/order-feedback.js" defer></script>
+    <script src="/Maps/assets/order-feedback.js?v=2" defer></script>
+    <script src="/Maps/assets/map-drawer.js" defer></script>
 <?php endif; ?>
 </body>
 </html>

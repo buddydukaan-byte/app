@@ -1384,8 +1384,11 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         const storeIsActive = <?= json_encode($storeActive, JSON_THROW_ON_ERROR) ?>;
         const customerCatalogEndpoint = '/dukaan/api/customer-catalog.php';
         const storeCartQuantities = new Map();
+        const serverStoreCartQuantities = new Map();
+        const preInitializationStoreCartDeltas = new Map();
         const storeProductGroups = [];
         const busyStoreProducts = new Set();
+        const touchedStoreProducts = new Set();
         const storeVariantDialog = document.getElementById('storeVariantDialog');
         const storeVariantDialogForm = document.getElementById('storeVariantDialogForm');
         const storeVariantDialogTitle = document.getElementById('storeVariantDialogTitle');
@@ -1393,6 +1396,9 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         const storeVariantOptions = document.getElementById('storeVariantOptions');
         const storeVariantDialogConfirm = document.getElementById('storeVariantDialogConfirm');
         const storeVariantDialogCancel = document.getElementById('storeVariantDialogCancel');
+        let serverStoreCartCount = 0;
+        let storeCartStateHydrated = false;
+        let storeCartStateReady = false;
         let pendingStoreVariantGroup = null;
 
         function formatStorePrice(value) {
@@ -1403,12 +1409,19 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             }).format(Number(value));
         }
 
+        function renderStoreCartCount() {
+            let count = serverStoreCartCount;
+            for (const [productId, quantity] of storeCartQuantities) {
+                count += quantity - (serverStoreCartQuantities.get(productId) || 0);
+            }
+            storeCartCount.textContent = String(count);
+        }
+
         function renderStoreProductCartControl(group) {
             if (!storeIsActive) return;
             const selectedVariant = group.selectedVariant;
             const productId = selectedVariant ? Number(selectedVariant.id) : 0;
             const quantity = productId ? storeCartQuantities.get(productId) || 0 : 0;
-            const busy = productId > 0 && busyStoreProducts.has(productId);
             const allOutOfStock = group.variants.every(variant => Number(variant.stock_quantity) <= 0);
             group.control.replaceChildren();
 
@@ -1416,12 +1429,10 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 const addButton = document.createElement('button');
                 addButton.type = 'button';
                 addButton.className = 'add-to-cart-btn';
-                addButton.textContent = busy
-                    ? 'Adding...'
-                    : allOutOfStock
-                        ? 'Out of Stock'
-                        : group.variants.length > 1 ? 'Choose variant' : 'ADD';
-                addButton.disabled = busy || allOutOfStock;
+                addButton.textContent = allOutOfStock
+                    ? 'Out of Stock'
+                    : group.variants.length > 1 ? 'Choose variant' : 'ADD';
+                addButton.disabled = allOutOfStock;
                 addButton.addEventListener('click', () => {
                     if (group.variants.length > 1) {
                         openStoreVariantDialog(group);
@@ -1441,7 +1452,6 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             decreaseButton.className = 'quantity-button';
             decreaseButton.textContent = '−';
             decreaseButton.setAttribute('aria-label', `Decrease ${selectedVariant.name} quantity`);
-            decreaseButton.disabled = busy;
             decreaseButton.addEventListener('click', () => {
                 changeStoreProductQuantity(group, selectedVariant, quantity - 1);
             });
@@ -1456,7 +1466,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             increaseButton.className = 'quantity-button';
             increaseButton.textContent = '+';
             increaseButton.setAttribute('aria-label', `Increase ${selectedVariant.name} quantity`);
-            increaseButton.disabled = busy || quantity >= Number(selectedVariant.stock_quantity);
+            increaseButton.disabled = quantity >= Number(selectedVariant.stock_quantity);
             increaseButton.addEventListener('click', () => {
                 changeStoreProductQuantity(group, selectedVariant, quantity + 1);
             });
@@ -1535,56 +1545,122 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             });
         }
 
-        async function changeStoreProductQuantity(group, variant, targetQuantity) {
+        function changeStoreProductQuantity(group, variant, targetQuantity) {
             const productId = Number(variant.id);
-            if (!Number.isInteger(productId) || productId < 1 || busyStoreProducts.has(productId)) return;
+            if (!Number.isInteger(productId) || productId < 1) return;
             const currentQuantity = storeCartQuantities.get(productId) || 0;
-            if (targetQuantity < 0 || targetQuantity > Number(variant.stock_quantity)) return;
+            const stockQuantity = Number(variant.stock_quantity);
+            const quantity = Math.max(0, Math.min(
+                Number.isFinite(stockQuantity) ? stockQuantity : 0,
+                Math.trunc(Number(targetQuantity) || 0)
+            ));
+            if (quantity === currentQuantity) return;
 
+            if (!storeCartStateHydrated) {
+                const previousDelta = preInitializationStoreCartDeltas.get(productId) || 0;
+                preInitializationStoreCartDeltas.set(
+                    productId,
+                    previousDelta + quantity - currentQuantity
+                );
+            }
             group.selectedVariant = variant;
-            busyStoreProducts.add(productId);
+            touchedStoreProducts.add(productId);
+            if (quantity === 0) {
+                storeCartQuantities.delete(productId);
+            } else {
+                storeCartQuantities.set(productId, quantity);
+            }
+            renderStoreCartCount();
             group.status.textContent = '';
             group.status.classList.remove('is-success');
             renderStoreProductCartControl(group);
 
-            const action = targetQuantity === 0
-                ? 'remove_from_cart'
-                : currentQuantity === 0 ? 'add_to_cart' : 'update_cart';
-            const body = {
-                product_id: productId,
-                ...(action === 'remove_from_cart' ? {} : { quantity: action === 'add_to_cart' ? 1 : targetQuantity })
-            };
+            if (storeCartStateReady) synchronizeStoreProductQuantity(group, variant);
+        }
 
+        async function synchronizeStoreProductQuantity(group, variant) {
+            const productId = Number(variant.id);
+            if (busyStoreProducts.has(productId)) return;
+
+            busyStoreProducts.add(productId);
+            let redirectingForLogin = false;
             try {
-                const response = await fetch(customerCatalogEndpoint + '?action=' + action, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                const result = await response.json();
-                if (response.status === 401) {
-                    if (!window.CustomerPendingCart.begin(action, productId, body.quantity || 0)) {
-                        group.status.textContent = 'Could not save this cart action. Please try again.';
-                    }
-                    return;
-                }
-                if (!response.ok || !result.success) {
-                    throw new Error(result.message || 'Could not update your cart.');
-                }
+                while (true) {
+                    const serverQuantity = serverStoreCartQuantities.get(productId) || 0;
+                    const targetQuantity = storeCartQuantities.get(productId) || 0;
+                    if (targetQuantity === serverQuantity) break;
 
-                if (targetQuantity === 0) {
-                    storeCartQuantities.delete(productId);
-                    group.selectedVariant = null;
-                } else {
-                    storeCartQuantities.set(productId, Number(result.quantity) || targetQuantity);
+                    const action = targetQuantity === 0
+                        ? 'remove_from_cart'
+                        : serverQuantity === 0 ? 'add_to_cart' : 'update_cart';
+                    const body = {
+                        product_id: productId,
+                        ...(action === 'remove_from_cart' ? {} : { quantity: targetQuantity })
+                    };
+                    const response = await fetch(customerCatalogEndpoint + '?action=' + action, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    const result = await response.json();
+                    if (response.status === 401) {
+                        const latestTarget = storeCartQuantities.get(productId) || 0;
+                        if (latestTarget > 0 || serverQuantity > 0) {
+                            const pendingAction = latestTarget === 0
+                                ? 'remove_from_cart'
+                                : serverQuantity === 0 ? 'add_to_cart' : 'update_cart';
+                            if (!window.CustomerPendingCart.begin(
+                                pendingAction,
+                                productId,
+                                pendingAction === 'remove_from_cart' ? 0 : latestTarget
+                            )) {
+                                throw new Error('Could not save this cart action. Please try again.');
+                            }
+                            redirectingForLogin = true;
+                        }
+                        return;
+                    }
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Could not update your cart.');
+                    }
+
+                    const savedQuantity = action === 'remove_from_cart'
+                        ? 0
+                        : action === 'add_to_cart'
+                            ? Number(result.quantity) || targetQuantity
+                            : targetQuantity;
+                    serverStoreCartCount += savedQuantity - serverQuantity;
+                    if (savedQuantity === 0) {
+                        serverStoreCartQuantities.delete(productId);
+                    } else {
+                        serverStoreCartQuantities.set(productId, savedQuantity);
+                    }
+                    renderStoreCartCount();
                 }
-                storeCartCount.textContent = String(Number(result.cart_count) || 0);
             } catch (error) {
                 console.error('Could not update store product quantity:', error);
+                const serverQuantity = serverStoreCartQuantities.get(productId) || 0;
+                if (serverQuantity === 0) {
+                    storeCartQuantities.delete(productId);
+                } else {
+                    storeCartQuantities.set(productId, serverQuantity);
+                }
+                renderStoreCartCount();
                 group.status.textContent = error.message || 'Could not update your cart.';
             } finally {
                 busyStoreProducts.delete(productId);
+                if (!redirectingForLogin && group.selectedVariant
+                    && Number(group.selectedVariant.id) === productId
+                    && (storeCartQuantities.get(productId) || 0) === 0
+                    && (serverStoreCartQuantities.get(productId) || 0) === 0) {
+                    group.selectedVariant = null;
+                }
                 renderStoreProductCartControl(group);
+                if (!redirectingForLogin
+                    && (storeCartQuantities.get(productId) || 0)
+                    !== (serverStoreCartQuantities.get(productId) || 0)) {
+                    synchronizeStoreProductQuantity(group, variant);
+                }
             }
         }
 
@@ -1621,18 +1697,36 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 if (!cartResponse.ok || !cartResult.success) {
                     throw new Error(cartResult.message || 'Could not load the customer cart.');
                 }
-                storeCartCount.textContent = String(Number(cartResult.count) || 0);
+                storeCartQuantities.clear();
+                serverStoreCartQuantities.clear();
                 if (Array.isArray(cartResult.items)) {
                     cartResult.items.forEach(function (item) {
                         const productId = Number(item.product_id);
                         const quantity = Number(item.quantity);
                         if (Number.isInteger(productId) && productId > 0 && Number.isInteger(quantity) && quantity > 0) {
                             storeCartQuantities.set(productId, quantity);
+                            serverStoreCartQuantities.set(productId, quantity);
                         }
                     });
                 }
+                serverStoreCartCount = Number(cartResult.count) || 0;
+                for (const [productId, optimisticDelta] of preInitializationStoreCartDeltas) {
+                    const quantity = Math.max(
+                        0,
+                        (serverStoreCartQuantities.get(productId) || 0) + optimisticDelta
+                    );
+                    if (quantity === 0) {
+                        storeCartQuantities.delete(productId);
+                    } else {
+                        storeCartQuantities.set(productId, quantity);
+                    }
+                }
+                storeCartStateHydrated = true;
+                renderStoreCartCount();
                 storeProductGroups.forEach(group => {
                     const selectedVariant = group.variants.find(variant => {
+                        return touchedStoreProducts.has(Number(variant.id));
+                    }) || group.variants.find(variant => {
                         return (storeCartQuantities.get(Number(variant.id)) || 0) > 0;
                     });
                     if (selectedVariant) group.selectedVariant = selectedVariant;
@@ -1641,6 +1735,20 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 await window.CustomerPendingCart.resume();
             } catch (error) {
                 console.error('Store cart indicator could not be initialized:', error);
+            } finally {
+                storeCartStateReady = true;
+                renderStoreCartCount();
+                for (const productId of touchedStoreProducts) {
+                    const group = storeProductGroups.find(candidate => {
+                        return candidate.variants.some(variant => Number(variant.id) === productId);
+                    });
+                    const variant = group && group.variants.find(candidate => Number(candidate.id) === productId);
+                    if (group && variant
+                        && (storeCartQuantities.get(productId) || 0)
+                        !== (serverStoreCartQuantities.get(productId) || 0)) {
+                        synchronizeStoreProductQuantity(group, variant);
+                    }
+                }
             }
         }
 

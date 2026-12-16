@@ -4,6 +4,10 @@ $categoryPage = file_get_contents(__DIR__ . '/../category.php');
 if ($categoryPage === false) {
     throw new RuntimeException('Category page could not be read.');
 }
+if (!str_contains($categoryPage, 'class="category-back-link" href="/index.php"')
+    || !str_contains($categoryPage, 'aria-label="Back to home"')) {
+    throw new RuntimeException('Category page home back link is missing.');
+}
 
 if (!preg_match_all('/<script(?:[^>]*)>([\s\S]*?)<\/script>/', $categoryPage, $matches)) {
     throw new RuntimeException('Category scripts could not be found.');
@@ -36,10 +40,22 @@ foreach ([
     'openVariantDialog',
     'changeProductQuantity(selectedVariant',
     'productGroup',
+    'synchronizeCartQuantity',
+    'serverCartQuantities',
+    'touchedProducts',
 ] as $requiredFragment) {
     if (!str_contains($script, $requiredFragment)) {
-        throw new RuntimeException('Category variant fragment is missing: ' . $requiredFragment);
+        throw new RuntimeException('Category script fragment is missing: ' . $requiredFragment);
     }
 }
 
-echo "Category variant script test passed.\n";
+$changeStart = strpos($script, 'async function changeProductQuantity');
+$optimisticUpdate = strpos($script, 'cartQuantities.set(productId, nextQuantity)', $changeStart);
+$optimisticCount = strpos($script, 'renderCartCount();', $changeStart);
+$syncStart = strpos($script, 'if (cartStateReady) synchronizeCartQuantity(product, entry);', $changeStart);
+if ($changeStart === false || $optimisticUpdate === false || $optimisticCount === false
+    || $syncStart === false || $optimisticUpdate > $optimisticCount || $optimisticCount > $syncStart) {
+    throw new RuntimeException('Cart quantity and count should update before the server sync starts.');
+}
+
+echo "Category variant and cart script test passed.\n";
