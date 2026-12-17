@@ -6,6 +6,7 @@
 
     const cacheKey = 'buddydukaan-shop-location';
     const cacheTtl = 30 * 60 * 1000;
+    let defaultAddressSelectionVersion = 0;
 
     function showLocation(label) {
         locationLabel.textContent = label;
@@ -21,6 +22,13 @@
             locationButton.href = destination.pathname + destination.search;
         }
     }
+
+    document.addEventListener('customer-default-address-changed', event => {
+        const label = event.detail && event.detail.label;
+        if (typeof label !== 'string' || label === '') return;
+        defaultAddressSelectionVersion++;
+        showLocation(label);
+    });
 
     function readCache() {
         try {
@@ -83,12 +91,15 @@
             showLocation(cached.location ? cached.location.label : 'Location unavailable');
         }
 
+        const requestVersion = defaultAddressSelectionVersion;
         try {
             const response = await fetch('/dukaan/api/customer-address.php', {
                 headers: { 'Accept': 'application/json' }
             });
+            if (requestVersion !== defaultAddressSelectionVersion) return;
             if (response.status !== 401) {
                 const result = await response.json();
+                if (requestVersion !== defaultAddressSelectionVersion) return;
                 if (!response.ok || !result.success) {
                     throw new Error(result.message || 'Could not load your saved delivery address.');
                 }
@@ -99,9 +110,11 @@
                 }
             }
         } catch (error) {
+            if (requestVersion !== defaultAddressSelectionVersion) return;
             console.error('Could not load the customer delivery address:', error);
         }
 
+        if (requestVersion !== defaultAddressSelectionVersion) return;
         if (cached) return;
         detectLocation();
     }

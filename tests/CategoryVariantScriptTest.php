@@ -38,7 +38,10 @@ foreach ([
     'variant_name',
     'productType',
     'openVariantDialog',
-    'changeProductQuantity(selectedVariant',
+    'variant-quantity-control',
+    'changeProductQuantity(variant, currentQuantity - 1)',
+    'changeProductQuantity(variant, currentQuantity + 1)',
+    'increaseButton.disabled = !isAvailable || currentQuantity >= stockQuantity',
     'productGroup',
     'synchronizeCartQuantity',
     'serverCartQuantities',
@@ -52,10 +55,15 @@ foreach ([
 $changeStart = strpos($script, 'async function changeProductQuantity');
 $optimisticUpdate = strpos($script, 'cartQuantities.set(productId, nextQuantity)', $changeStart);
 $optimisticCount = strpos($script, 'renderCartCount();', $changeStart);
-$syncStart = strpos($script, 'if (cartStateReady) synchronizeCartQuantity(product, entry);', $changeStart);
+$syncStart = strpos($script, 'if (cartStateReady) return synchronizeCartQuantity(product, entry);', $changeStart);
 if ($changeStart === false || $optimisticUpdate === false || $optimisticCount === false
     || $syncStart === false || $optimisticUpdate > $optimisticCount || $optimisticCount > $syncStart) {
     throw new RuntimeException('Cart quantity and count should update before the server sync starts.');
+}
+
+if (!str_contains($script, "addButton.textContent = 'Add'")
+    || !str_contains($script, 'Edit variants (')) {
+    throw new RuntimeException('Category product cards must support managing variant quantities.');
 }
 
 echo "Category variant and cart script test passed.\n";

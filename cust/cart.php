@@ -84,8 +84,16 @@ foreach ($savedAddresses as $index => $savedAddress) {
         $selectedAddressId = (int)$savedAddress['id'];
     }
 }
-if ($selectedAddressId === null && $savedAddresses !== []) {
-    $selectedAddressId = (int)$savedAddresses[0]['id'];
+$selectedDeliveryAddress = null;
+foreach ($savedAddresses as $savedAddress) {
+    if ((int)$savedAddress['id'] === $selectedAddressId) {
+        $selectedDeliveryAddress = [
+            'id' => (int)$savedAddress['id'],
+            'latitude' => $savedAddress['latitude'] === null ? null : (float)$savedAddress['latitude'],
+            'longitude' => $savedAddress['longitude'] === null ? null : (float)$savedAddress['longitude'],
+        ];
+        break;
+    }
 }
 $statement = $pdo->prepare(
     'SELECT ci.product_id, ci.shop_id AS cart_shop_id, ci.selected_offer_product_id,
@@ -104,39 +112,36 @@ $statement = $pdo->prepare(
 $statement->execute([$_SESSION['customer_id']]);
 $cartRows = $statement->fetchAll();
 
-$catalogIds = [];
-foreach ($cartRows as $cartRow) {
-    if (!empty($cartRow['catalog_product_id'])) {
-        $catalogIds[] = (int)$cartRow['catalog_product_id'];
-    }
-}
-$catalogIds = array_values(array_unique($catalogIds));
-
-$offersByVariant = [];
-if ($catalogIds !== []) {
-    $placeholders = implode(', ', array_fill(0, count($catalogIds), '?'));
+$offersByProductId = [];
+if ($cartRows !== []) {
     $offerStatement = $pdo->prepare(
-        "SELECT p.id AS product_id, p.catalog_product_id, p.product_type,
-                p.variant_attributes::text AS variant_attributes, p.price,
+        "SELECT ci.product_id AS cart_product_id,
+                p.id AS product_id, p.price,
                 p.packaging_charge_enabled, p.packaging_charge,
                 p.unit, p.stock_quantity, s.id AS shop_id, s.name AS shop_name,
                 s.latitude, s.longitude,
                 s.delivery_fee, s.free_delivery_above, s.min_order_amount,
                 s.delivery_mode
-         FROM products p
+         FROM cart_items ci
+         JOIN products base ON base.id = ci.product_id AND base.shop_id = ci.shop_id
+         JOIN products p
+           ON p.catalog_product_id = base.catalog_product_id
+          AND LOWER(BTRIM(COALESCE(p.product_type, ''))) =
+              LOWER(BTRIM(COALESCE(base.product_type, '')))
+          AND LOWER(BTRIM(COALESCE(p.unit, ''))) =
+              LOWER(BTRIM(COALESCE(base.unit, '')))
+          AND p.variant_attributes = base.variant_attributes
          JOIN shops s ON s.id = p.shop_id
-         WHERE p.catalog_product_id IN ($placeholders)
-           AND p.is_active = TRUE AND p.stock_quantity > 0
+         WHERE ci.customer_id = ?
+           AND p.is_active = TRUE AND p.stock_quantity >= ci.quantity
            AND s.is_active = TRUE AND s.is_online = TRUE
            AND " . ShopAvailability::presenceSql('s') . "
-         ORDER BY p.id"
+         ORDER BY ci.product_id, p.id"
     );
-    $offerStatement->execute($catalogIds);
+    $offerStatement->execute([$_SESSION['customer_id']]);
     foreach ($offerStatement->fetchAll() as $offer) {
-        $variantKey = (int)$offer['catalog_product_id'] . '|'
-            . strtolower(trim((string)($offer['product_type'] ?? ''))) . '|'
-            . strtolower(trim((string)($offer['unit'] ?? ''))) . '|'
-            . trim((string)($offer['variant_attributes'] ?? '{}'));
+        $cartProductId = (int)$offer['cart_product_id'];
+        unset($offer['cart_product_id']);
         $offer['latitude'] = $offer['latitude'] === null ? null : (float)$offer['latitude'];
         $offer['longitude'] = $offer['longitude'] === null ? null : (float)$offer['longitude'];
         $offer['price'] = (float)$offer['price'];
@@ -155,7 +160,7 @@ if ($catalogIds !== []) {
         $offer['stock_quantity'] = (int)$offer['stock_quantity'];
         $offer['product_id'] = (int)$offer['product_id'];
         $offer['shop_id'] = (int)$offer['shop_id'];
-        $offersByVariant[$variantKey][] = $offer;
+        $offersByProductId[$cartProductId][] = $offer;
     }
 }
 
@@ -173,16 +178,7 @@ foreach ($cartRows as $cartRow) {
         ? json_decode($cartRow['images'], true)
         : ($cartRow['images'] ?? []);
 
-    $variantKey = (int)($cartRow['catalog_product_id'] ?? 0) . '|'
-        . strtolower(trim((string)($cartRow['product_type'] ?? ''))) . '|'
-        . strtolower(trim((string)($cartRow['unit'] ?? ''))) . '|'
-        . trim((string)($cartRow['variant_attributes'] ?? '{}'));
-    $offers = [];
-    foreach ($offersByVariant[$variantKey] ?? [] as $offer) {
-        if ($offer['stock_quantity'] >= $cartRow['quantity']) {
-            $offers[] = $offer;
-        }
-    }
+    $offers = $offersByProductId[$cartRow['product_id']] ?? [];
 
     $selectedOfferId = $cartRow['selected_offer_product_id'] === null
         ? null
@@ -327,6 +323,7 @@ $googleMapsMapIdJson = json_encode(
             display: flex;
             align-items: center;
             gap: 24px;
+            position: relative;
         }
         .brand {
             display: inline-flex;
@@ -347,7 +344,7 @@ $googleMapsMapIdJson = json_encode(
             background: var(--green);
         }
         .customer-location-link {
-            max-width: 260px;
+            max-width: 600px;
             min-width: 0;
             margin-left: auto;
             padding: 6px 10px;
@@ -370,12 +367,53 @@ $googleMapsMapIdJson = json_encode(
             text-overflow: ellipsis;
             white-space: nowrap;
         }
+        .cart-location-dialog {
+            width: min(460px, calc(100% - 28px));
+            padding: 0;
+            border: 0;
+            border-radius: 16px;
+            color: var(--ink);
+            background: var(--surface);
+            box-shadow: 0 25px 80px rgba(15, 35, 22, .25);
+        }
+        .cart-location-dialog::backdrop { background: rgba(12, 24, 16, .48); backdrop-filter: blur(3px); }
+        .cart-location-dialog-content { padding: 22px; }
+        .cart-location-dialog h2 { margin: 0 0 6px; font-size: 1.15rem; }
+        .cart-location-dialog p { margin: 0 0 16px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+        .cart-location-dialog label { display: block; margin-bottom: 6px; font-size: .84rem; font-weight: 700; }
+        .cart-location-dialog select {
+            width: 100%;
+            min-height: 44px;
+            padding: 8px 10px;
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            color: var(--ink);
+            background: var(--surface);
+            font: inherit;
+        }
+        .cart-location-dialog select:focus-visible { outline: 3px solid var(--green-soft); border-color: var(--green); }
+        .cart-location-dialog-status { min-height: 20px; margin: 10px 0 0 !important; color: var(--red) !important; }
+        .cart-location-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+        .cart-location-dialog-actions .btn { min-height: 42px; }
         .user-menu {
             margin-left: 0;
             display: flex;
             align-items: center;
             gap: 16px;
         }
+        .user-menu-toggle {
+            display: none;
+            width: 40px;
+            height: 40px;
+            padding: 0;
+            place-items: center;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            color: var(--green-dark);
+            background: var(--surface);
+            cursor: pointer;
+        }
+        .user-menu-toggle svg { width: 21px; height: 21px; }
         .user-info {
             text-align: right;
         }
@@ -500,7 +538,7 @@ $googleMapsMapIdJson = json_encode(
         .cart-item-price { margin: 0; font-weight: 700; font-size: 1rem; color: var(--ink); }
         .cart-item-price small { color: var(--muted); font-size: .76rem; font-weight: 400; }
         .cart-line-total { margin: 6px 0 0; color: var(--muted); font-size: .8rem; }
-        .offer-panel { grid-column: 2 / 4; min-width: 0; }
+        .offer-panel { grid-column: 1 / -1; min-width: 0; }
         .offer-panel label { display: block; margin-bottom: 5px; color: var(--muted); font-size: .75rem; font-weight: 650; }
         .store-offer-select { width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid #cfd9d1; border-radius: 8px; background: white; color: var(--ink); }
         .offer-note { min-height: 17px; margin: 5px 0 0; color: var(--muted); font-size: .73rem; }
@@ -600,27 +638,31 @@ $googleMapsMapIdJson = json_encode(
         .minimum-note { color: #925600; }
 
         .delivery-card {
+            padding: 14px 16px;
             background: var(--surface);
             border: 1px solid var(--line);
             border-radius: 16px;
             overflow: hidden;
         }
-        .delivery-card-heading { padding: 20px 22px 0; }
-        .delivery-card-heading h2 { margin: 0; font-size: 1.12rem; }
-        .delivery-card-heading p { color: var(--muted); margin: 6px 0 0; font-size: .83rem; line-height: 1.5; }
-        .address-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 18px 22px 20px; }
-        .address-form label { grid-column: 1 / -1; font-weight: 700; font-size: .85rem; }
-        .address-form select { grid-column: 1 / -1; width: 100%; max-width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; border: 1px solid #cfd9d1; border-radius: 9px; background: #fff; color: var(--ink); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-        .address-form option { font-size: .72rem; }
-        .address-form select:focus, .store-offer-select:focus, button:focus-visible, a:focus-visible {
+        .visually-hidden {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+        .store-offer-select:focus, button:focus-visible, a:focus-visible {
             outline: 3px solid rgba(24, 122, 69, .22); outline-offset: 2px; border-color: var(--green);
         }
-        .address-status { grid-column: 1 / -1; min-height: 20px; margin: 0; color: var(--muted); font-size: .82rem; }
-        .no-saved-addresses { padding: 18px 22px 20px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+        .no-saved-addresses { padding: 0; color: var(--muted); font-size: .88rem; line-height: 1.5; }
         .no-saved-addresses p { margin: 0 0 12px; }
-        .address-confirmation { margin: 0 22px 18px; padding: 12px 14px; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); font-size: .84rem; line-height: 1.5; }
-        .address-confirmation label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
-        .address-confirmation input { margin-top: 3px; accent-color: var(--green); }
+        .address-confirmation { padding: 12px 14px; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); font-size: .84rem; line-height: 1.5; }
+        .address-confirmation label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+        .address-confirmation input { width: 18px; height: 18px; flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--green); }
         .route-card { margin-top: 18px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
         .route-card h2 { margin: 0 0 5px; font-size: 1.05rem; }
         .route-note { margin: 0 0 12px; color: var(--muted); font-size: .84rem; line-height: 1.5; }
@@ -678,6 +720,11 @@ $googleMapsMapIdJson = json_encode(
             .cart-item-image { width: 72px; height: 72px; }
         }
         @media (max-width: 640px) {
+            .cart-main { display: contents; }
+            .cart-items { grid-row: 1; }
+            .delivery-card { grid-row: 2; }
+            .cart-summary { grid-row: 3; }
+            .route-card { grid-row: 4; }
             .header-inner {
                 min-height: 56px;
                 padding: 10px 14px;
@@ -685,14 +732,32 @@ $googleMapsMapIdJson = json_encode(
             }
             .brand { gap: 0; font-size: 0; flex: 0 0 auto; }
             .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
-            .customer-location-link { max-width: 150px; padding: 5px 3px; gap: 5px; }
+            .customer-location-link { max-width: 250px; margin-left: 0; padding: 5px 3px; gap: 5px; }
             .customer-location-value { font-size: .72rem; }
-            .user-menu { gap: 8px; }
-            .user-info { max-width: 130px; }
+            .user-menu-toggle { display: grid; flex: 0 0 40px; margin-left: auto; }
+            .user-menu {
+                display: none;
+                position: absolute;
+                top: calc(100% + 6px);
+                right: 14px;
+                z-index: 20;
+                min-width: 190px;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+                margin: 0;
+                padding: 14px;
+                border: 1px solid var(--line);
+                border-radius: 12px;
+                background: var(--surface);
+                box-shadow: 0 12px 32px rgba(15, 35, 22, .18);
+            }
+            .user-menu.is-open { display: flex; }
+            .user-info { max-width: none; text-align: left; }
             .user-name, .user-phone { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .user-name { font-size: .8rem; }
             .user-phone { font-size: .7rem; }
-            .user-menu .btn { padding: 7px 10px; font-size: .8rem; }
+            .user-menu .btn { width: 100%; padding: 9px 10px; font-size: .8rem; }
 
             main { padding: 20px 14px 36px; }
             .cart-header {
@@ -708,7 +773,7 @@ $googleMapsMapIdJson = json_encode(
             .cart-item-count { white-space: nowrap; }
 
             .cart-item {
-                grid-template-columns: 64px minmax(0, 1fr);
+                grid-template-columns: 64px minmax(0, 1fr) auto;
                 grid-template-rows: auto auto;
                 align-items: start;
                 gap: 10px 12px;
@@ -716,27 +781,27 @@ $googleMapsMapIdJson = json_encode(
             }
             .cart-item-image {
                 grid-column: 1;
-                grid-row: 1 / 3;
+                grid-row: 1;
                 width: 64px;
                 height: 64px;
                 border-radius: 10px;
             }
             .cart-item-details { grid-column: 2; grid-row: 1; }
-            .offer-panel { grid-column: 2; grid-row: 3; }
+            .offer-panel { grid-column: 1 / -1; grid-row: 2; }
             .cart-item-name { font-size: .95rem; overflow-wrap: anywhere; }
             .cart-item-controls {
-                grid-column: 2;
-                grid-row: 2;
-                flex-direction: row;
-                justify-content: space-between;
-                align-items: center;
-                width: 100%;
+                grid-column: 3;
+                grid-row: 1;
+                flex-direction: column;
+                justify-content: flex-start;
+                align-items: flex-end;
+                gap: 4px;
                 min-width: 0;
             }
             .quantity-control { gap: 0; }
             .quantity-btn { width: 40px; height: 40px; }
             .quantity-value { min-width: 34px; }
-            .remove-btn { padding: 8px 4px; }
+            .remove-btn { padding: 4px 2px; }
 
             .cart-summary { padding: 18px; border-radius: 14px; }
             .cart-summary h2 { margin-bottom: 16px; }
@@ -746,13 +811,9 @@ $googleMapsMapIdJson = json_encode(
             .empty-cart { padding: 44px 18px; }
             .empty-cart svg { width: 64px; height: 64px; }
             .continue-shopping { max-width: 100%; }
-            .delivery-card-heading { padding: 17px 16px 0; }
-            .address-form { grid-template-columns: 1fr; padding: 16px; }
-            .address-form label, .address-status { grid-column: auto; }
-            .address-confirmation { margin: 0 16px 16px; }
+            .delivery-card { padding: 12px; }
             .route-card { padding: 14px; }
             .route-map { min-height: 260px; }
-            .no-saved-addresses { padding: 16px; }
         }
 
         @media (max-width: 360px) {
@@ -760,12 +821,11 @@ $googleMapsMapIdJson = json_encode(
             .brand { gap: 0; font-size: 0; }
             .customer-location-link { max-width: 105px; }
             .customer-location-label { display: none; }
-            .user-info { max-width: 64px; }
             main { padding-right: 10px; padding-left: 10px; }
-            .cart-item { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 12px; }
+            .cart-item { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; padding: 12px; }
             .cart-item-image { width: 56px; height: 56px; }
-            .quantity-btn { width: 36px; height: 38px; }
-            .quantity-value { min-width: 30px; }
+            .quantity-btn { width: 34px; height: 38px; }
+            .quantity-value { min-width: 26px; }
         }
     </style>
     <link rel="stylesheet" href="/cust/theme.css?v=4">
@@ -783,7 +843,7 @@ $googleMapsMapIdJson = json_encode(
                 </span>
                 BuddyDukaan
             </a>
-            <a class="customer-location-link" data-location-link href="/index.php?openLocation=1" aria-label="Change delivery location">
+            <a class="customer-location-link" data-location-link href="/index.php?openLocation=1" aria-label="Change delivery location" aria-haspopup="dialog" aria-controls="cartLocationDialog">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path>
                     <circle cx="12" cy="10" r="2.5"></circle>
@@ -793,7 +853,15 @@ $googleMapsMapIdJson = json_encode(
                     <span class="customer-location-value" data-customer-location>Getting your location…</span>
                 </span>
             </a>
-            <div class="user-menu">
+            <button type="button" class="user-menu-toggle" id="userMenuToggle"
+                    aria-label="Open account menu" aria-expanded="false" aria-controls="userMenu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M5 21a7 7 0 0 1 14 0"></path>
+                </svg>
+            </button>
+            <div class="user-menu" id="userMenu">
                 <div class="user-info">
                     <div class="user-name"><?= htmlspecialchars($customer['full_name'] ?? 'Customer') ?></div>
                     <div class="user-phone"><?= htmlspecialchars($customer['phone'] ?? '') ?></div>
@@ -801,6 +869,51 @@ $googleMapsMapIdJson = json_encode(
                 <a href="/cust/logout.php" class="btn btn-secondary">Logout</a>
             </div>
         </div>
+        <dialog class="cart-location-dialog" id="cartLocationDialog" aria-labelledby="cartLocationDialogTitle">
+            <div class="cart-location-dialog-content">
+                <h2 id="cartLocationDialogTitle">Change delivery location</h2>
+                <p>Select a saved address to make it your default delivery location.</p>
+                <?php if ($savedAddresses !== []): ?>
+                    <form id="cartLocationForm">
+                        <label for="cartDeliveryAddress">Saved addresses</label>
+                        <select id="cartDeliveryAddress" required>
+                            <?php foreach ($savedAddresses as $savedAddress): ?>
+                                <?php
+                                $addressPickerDisplayLabel = trim((string)$savedAddress['address_label']);
+                                if ($addressPickerDisplayLabel === '') {
+                                    $addressPickerDisplayLabel = 'Saved address';
+                                }
+                                $addressPickerLabel = $addressPickerDisplayLabel;
+                                if ($savedAddress['display_address'] !== '') {
+                                    $addressPickerLabel .= ' · ' . $savedAddress['display_address'];
+                                    $addressPickerDisplayLabel .= ' · ' . $savedAddress['display_address'];
+                                }
+                                $addressPickerOptionLabel = $addressPickerLabel
+                                    . ($savedAddress['is_default'] ? ' (Default)' : '');
+                                ?>
+                                <option
+                                    value="<?= (int)$savedAddress['id'] ?>"
+                                    data-address-label="<?= htmlspecialchars($addressPickerDisplayLabel, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-latitude="<?= $savedAddress['latitude'] === null ? '' : number_format($savedAddress['latitude'], 8, '.', '') ?>"
+                                    data-longitude="<?= $savedAddress['longitude'] === null ? '' : number_format($savedAddress['longitude'], 8, '.', '') ?>"
+                                    <?= (int)$savedAddress['id'] === $selectedAddressId ? 'selected' : '' ?>
+                                ><?= htmlspecialchars($addressPickerOptionLabel, ENT_QUOTES, 'UTF-8') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <p class="cart-location-dialog-status" id="cartLocationStatus" role="status" aria-live="polite"></p>
+                        <div class="cart-location-dialog-actions">
+                            <button type="button" class="btn btn-secondary" id="closeCartLocationDialog">Cancel</button>
+                            <button type="submit" class="btn btn-primary" id="saveCartLocation">Use this address</button>
+                        </div>
+                    </form>
+                <?php else: ?>
+                    <p>You don’t have any saved addresses to select. Add one from the address section in your cart.</p>
+                    <div class="cart-location-dialog-actions">
+                        <button type="button" class="btn btn-secondary" id="closeCartLocationDialog">Close</button>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </dialog>
     </header>
 
     <main>
@@ -877,7 +990,7 @@ $googleMapsMapIdJson = json_encode(
                                     <?php endif; ?>
                                     <p class="cart-item-price">₹<span class="unit-price"><?= $displayPrice === null ? '—' : number_format($displayPrice, 2) ?></span> <small>each</small></p>
                                     <p class="cart-packaging" <?= $displayPackagingCharge > 0 ? '' : 'hidden' ?>>Packaging: ₹<?= number_format($displayPackagingCharge, 2) ?> per unit</p>
-                                    <p class="cart-line-total"><?= $displayPrice === null ? 'No available offer for this quantity' : 'Line total: ₹' . number_format($displayLineTotal, 2) ?></p>
+                                    <!-- <p class="cart-line-total"><?= $displayPrice === null ? 'No available offer for this quantity' : 'Line total: ₹' . number_format($displayLineTotal, 2) ?></p> -->
                                 </div>
                                 <div class="cart-item-controls">
                                     <div class="quantity-control">
@@ -898,59 +1011,25 @@ $googleMapsMapIdJson = json_encode(
                         <?php endforeach; ?>
                     </div>
 
-                    <section class="delivery-card">
-                        <div class="delivery-card-heading">
-                            <h2>Delivery address</h2>
-                            <p>Select a saved address and confirm it before placing your order.</p>
-                        </div>
+                    <section class="delivery-card" aria-label="Address confirmation">
                         <?php if ($savedAddresses !== []): ?>
-                            <div class="address-form" id="deliveryAddressForm">
-                                <label for="deliveryAddress">Saved address</label>
-                                <select id="deliveryAddress" name="delivery_address" required>
-                                    <option value="">Choose a saved address</option>
-                                    <?php foreach ($savedAddresses as $savedAddress): ?>
-                                        <?php
-                                        $addressOptionLabel = (string)$savedAddress['address_label']
-                                            . ($savedAddress['is_default'] ? ' (Default)' : '');
-                                        $addressDisplay = $addressOptionLabel . ' · ' . $savedAddress['display_address'];
-                                        $addressOptionDisplay = function_exists('mb_strimwidth')
-                                            ? mb_strimwidth($addressDisplay, 0, 42, '...', 'UTF-8')
-                                            : $addressDisplay;
-                                        if (!function_exists('mb_strimwidth')) {
-                                            $addressCharacters = preg_split('//u', $addressDisplay, -1, PREG_SPLIT_NO_EMPTY);
-                                            if (is_array($addressCharacters) && count($addressCharacters) > 42) {
-                                                $addressOptionDisplay = implode('', array_slice($addressCharacters, 0, 39)) . '...';
-                                            }
-                                        }
-                                        ?>
-                                        <option
-                                            value="<?= (int)$savedAddress['id'] ?>"
-                                            data-address-label="<?= htmlspecialchars($addressDisplay, ENT_QUOTES, 'UTF-8') ?>"
-                                            data-latitude="<?= $savedAddress['latitude'] === null ? '' : number_format($savedAddress['latitude'], 8, '.', '') ?>"
-                                            data-longitude="<?= $savedAddress['longitude'] === null ? '' : number_format($savedAddress['longitude'], 8, '.', '') ?>"
-                                            <?= (int)$savedAddress['id'] === $selectedAddressId ? 'selected' : '' ?>
-                                        ><?= htmlspecialchars($addressOptionDisplay, ENT_QUOTES, 'UTF-8') ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <a class="btn btn-secondary" href="/cust/addresses.php">Manage Address</a>
-                                <p class="address-status" id="addressStatus" role="status" aria-live="polite">Choose a saved address to compare nearby store offers.</p>
-                            </div>
-                            <div class="address-confirmation" id="addressConfirmation" hidden>
+                            <div class="address-confirmation" id="addressConfirmation">
                                 <label>
                                     <input type="checkbox" id="confirmAddress">
-                                    <span>I confirm delivery to: <strong id="confirmedAddress"></strong></span>
+                                    <span><strong>Address confirmation:</strong> I confirm delivery to the address shown in the navigation bar.</span>
                                 </label>
                             </div>
+                            <p class="visually-hidden" id="addressStatus" role="status" aria-live="polite"></p>
                         <?php else: ?>
                             <div class="no-saved-addresses">
-                                <p>You don’t have a saved delivery address yet. Add one to place your order.</p>
-                                <a class="btn btn-primary" href="/cust/addresses.php">Add Address</a>
+                                <p>Choose a default delivery address in Saved Addresses to place your order.</p>
+                                <a class="btn btn-primary" href="/cust/addresses.php"><?= $savedAddresses !== [] ? 'Manage Addresses' : 'Add Address' ?></a>
                             </div>
                         <?php endif; ?>
                     </section>
                     <section class="route-card" aria-labelledby="routeHeading">
                         <h2 id="routeHeading">Selected stores to delivery address</h2>
-                        <p class="route-note">The route line covers every selected pickup store before continuing to your delivery address. Store numbers show the pickup order.</p>
+                        <!-- <p class="route-note">The route line covers every selected pickup store before continuing to your delivery address. Store numbers show the pickup order.</p> -->
                         <p class="route-status" id="routeStatus" role="status" aria-live="polite">Choose a delivery address to calculate the route.</p>
                         <div class="route-map" id="cartRouteMap" aria-label="Route through every selected store to the delivery address"></div>
                         <ol class="route-stops" id="routeStops" aria-label="Selected store pickup order"></ol>
@@ -1010,13 +1089,14 @@ $googleMapsMapIdJson = json_encode(
                     </div>
                     <div
                         class="delivery-notification-confirmation"
+                        hidden
                         data-customer-push
                         data-csrf-token="<?= htmlspecialchars($_SESSION['customer_push_csrf'], ENT_QUOTES, 'UTF-8') ?>"
                         data-vapid-public-key="<?= htmlspecialchars($customerPushVapidPublicKey, ENT_QUOTES, 'UTF-8') ?>"
                         data-push-config-issues="<?= htmlspecialchars($customerPushConfigurationIssues, ENT_QUOTES, 'UTF-8') ?>"
                     >
                         <label>
-                            <input type="checkbox" id="enableDeliveryNotifications" checked>
+                            <input type="checkbox" id="enableDeliveryNotifications">
                             <span>Notify me about delivery partner assignment and live order updates.</span>
                         </label>
                         <p class="delivery-notification-status" data-customer-push-status role="status" aria-live="polite">Delivery notifications will be enabled when you place this order.</p>
@@ -1039,6 +1119,10 @@ $googleMapsMapIdJson = json_encode(
             'customer_delivery_fee_below_minimum' => (float)$optimizationSettings['customer_delivery_fee_below_minimum'],
         ], JSON_THROW_ON_ERROR) ?>;
         window.cartOrderRequest = <?= json_encode($cartOrderRequest, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR) ?>;
+        window.cartDeliveryAddress = <?= json_encode(
+            $selectedDeliveryAddress,
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_THROW_ON_ERROR
+        ) ?>;
         window.googleMapsApiKey = <?= $googleMapsApiKeyJson ?>;
         window.googleMapsMapId = <?= $googleMapsMapIdJson ?>;
     </script>
@@ -1070,8 +1154,20 @@ $googleMapsMapIdJson = json_encode(
             Number(window.cartDeliveryPricing.customer_delivery_fee_below_minimum);
         const cartItemElements = new Map();
         const quantitySyncs = new Map();
-        let deliveryLocation = null;
-        let selectedDeliveryAddressId = '';
+        let selectedDeliveryAddress = window.cartDeliveryAddress;
+        let deliveryLocation = selectedDeliveryAddress
+            && selectedDeliveryAddress.latitude !== null
+            && selectedDeliveryAddress.longitude !== null
+            && Number.isFinite(Number(selectedDeliveryAddress.latitude))
+            && Number.isFinite(Number(selectedDeliveryAddress.longitude))
+            ? {
+                lat: Number(selectedDeliveryAddress.latitude),
+                lng: Number(selectedDeliveryAddress.longitude)
+            }
+            : null;
+        let selectedDeliveryAddressId = selectedDeliveryAddress
+            ? String(selectedDeliveryAddress.id)
+            : '';
         let deliveryQuote = null;
         let optimizationRequestId = 0;
         let routeMap = null;
@@ -1081,12 +1177,52 @@ $googleMapsMapIdJson = json_encode(
         let routeMarkerLibrary = null;
         let mapsPromise = null;
 
+        const cartLocationLink = document.querySelector('[data-location-link]');
+        const cartLocationDialog = document.getElementById('cartLocationDialog');
+        if (cartLocationLink && cartLocationDialog) {
+            cartLocationLink.addEventListener('click', event => {
+                event.preventDefault();
+                cartLocationDialog.showModal();
+            });
+        }
+        const closeCartLocationDialog = document.getElementById('closeCartLocationDialog');
+        if (closeCartLocationDialog && cartLocationDialog) {
+            closeCartLocationDialog.addEventListener('click', () => cartLocationDialog.close());
+        }
+
+        const userMenuToggle = document.getElementById('userMenuToggle');
+        const userMenu = document.getElementById('userMenu');
+        if (userMenuToggle && userMenu) {
+            const closeUserMenu = () => {
+                userMenu.classList.remove('is-open');
+                userMenuToggle.setAttribute('aria-expanded', 'false');
+                userMenuToggle.setAttribute('aria-label', 'Open account menu');
+            };
+            userMenuToggle.addEventListener('click', () => {
+                const isOpen = userMenu.classList.toggle('is-open');
+                userMenuToggle.setAttribute('aria-expanded', String(isOpen));
+                userMenuToggle.setAttribute('aria-label', isOpen ? 'Close account menu' : 'Open account menu');
+            });
+            document.addEventListener('click', event => {
+                if (!userMenu.contains(event.target) && !userMenuToggle.contains(event.target)) {
+                    closeUserMenu();
+                }
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && userMenu.classList.contains('is-open')) {
+                    closeUserMenu();
+                    userMenuToggle.focus();
+                }
+            });
+        }
+
         function setAddressStatus(message, isError = false) {
             const status = document.getElementById('addressStatus');
             if (status) {
                 status.textContent = message;
                 status.style.color = isError ? '#dc2626' : '';
             }
+            if (isError) setRouteStatus(message, true);
         }
 
         function getOffer(item, offerId) {
@@ -1117,15 +1253,23 @@ $googleMapsMapIdJson = json_encode(
             if (!elements) return;
             item.current_offer = offer;
             elements.select.value = offer ? String(offer.product_id) : '';
-            elements.price.textContent = offer ? offer.price.toFixed(2) : '—';
+            const priceElement = elements.price || elements.article.querySelector('.unit-price');
+            if (priceElement) {
+                elements.price = priceElement;
+                priceElement.textContent = offer ? offer.price.toFixed(2) : '—';
+            } else {
+                console.error('Cart item is missing its unit-price element:', item.product_id);
+            }
             const packagingCharge = offer ? Number(offer.packaging_charge) || 0 : 0;
             elements.packaging.hidden = packagingCharge <= 0;
             elements.packaging.textContent = packagingCharge > 0
                 ? 'Packaging: ' + currency.format(packagingCharge) + ' per unit'
                 : '';
-            elements.lineTotal.textContent = offer
-                ? formatOfferLineTotal(item, offer)
-                : 'No available offer for this quantity';
+            if (elements.lineTotal) {
+                elements.lineTotal.textContent = offer
+                    ? formatOfferLineTotal(item, offer)
+                    : 'No available offer for this quantity';
+            }
             elements.note.textContent = note || '';
             elements.note.classList.toggle('self-delivery-note', Boolean(offer && offer.delivery_mode === 'self_delivery'));
         }
@@ -1310,7 +1454,25 @@ $googleMapsMapIdJson = json_encode(
         }
 
         function setRouteStatus(message, isError = false) {
-            const status = document.getElementById('routeStatus');
+            const routeCard = document.querySelector('.route-card');
+            if (!routeCard) {
+                console.error('Unable to update delivery route: route section is missing.');
+                return;
+            }
+            let status = routeCard.querySelector('#routeStatus');
+            if (!status) {
+                status = document.createElement('p');
+                status.id = 'routeStatus';
+                status.className = 'route-status';
+                status.setAttribute('role', 'status');
+                status.setAttribute('aria-live', 'polite');
+                const routeMap = routeCard.querySelector('#cartRouteMap');
+                if (routeMap) {
+                    routeMap.before(status);
+                } else {
+                    routeCard.append(status);
+                }
+            }
             status.textContent = message;
             status.style.color = isError ? '#dc2626' : '';
         }
@@ -1351,7 +1513,11 @@ $googleMapsMapIdJson = json_encode(
                             mapOptions.mapId = window.googleMapsMapId;
                             routeMarkerLibrary = await google.maps.importLibrary('marker');
                         }
-                        routeMap = new google.maps.Map(document.getElementById('cartRouteMap'), mapOptions);
+                        const mapElement = document.getElementById('cartRouteMap');
+                        if (!mapElement) {
+                            throw new Error('The delivery route map container is missing.');
+                        }
+                        routeMap = new google.maps.Map(mapElement, mapOptions);
                         routeInfoWindow = new google.maps.InfoWindow();
                         resolve(routeMap);
                     } catch (error) {
@@ -1450,21 +1616,7 @@ $googleMapsMapIdJson = json_encode(
                 stops.appendChild(row);
             });
 
-            const deliverySequence = (quote.route_points || []).map(point => point.name);
-            const deliveryRouteDistance = Number(
-                quote.delivery_route_polyline ? quote.delivery_route_distance_km : quote.route_distance_km
-            );
-            const routeDistanceLabel = Number.isFinite(deliveryRouteDistance)
-                ? ' · ' + deliveryRouteDistance.toFixed(1) + ' km'
-                : '';
-            setRouteStatus(shops.length === 0
-                ? 'No BuddyDukaan route is required. Shopkeeper-delivery products are listed separately below.'
-                : quote.delivery_route_polyline
-                ? 'Google Maps driving route: ' + deliverySequence.join(' → ') + routeDistanceLabel
-                : (quote.delivery_route_warning
-                    || 'The road route could not be calculated.')
-                    + ' Straight-line route through all selected stores: '
-                    + deliverySequence.join(' → ') + routeDistanceLabel);
+            setRouteStatus('');
             try {
                 await ensureGoogleMap();
                 clearRouteMap();
@@ -1523,7 +1675,11 @@ $googleMapsMapIdJson = json_encode(
                     });
                 });
             } catch (error) {
-                setRouteStatus(error.message + ' Store order and products are still listed below.', true);
+                console.error('Delivery route map rendering failed:', error);
+                setRouteStatus(
+                    'The pickup order was calculated, but the route map could not be displayed. Store order and products are still listed below.',
+                    true
+                );
             }
         }
 
@@ -1533,10 +1689,8 @@ $googleMapsMapIdJson = json_encode(
             updateSummary();
             if (!selectedDeliveryAddressId || !deliveryLocation) {
                 setRouteStatus('Choose a saved address with a map location to calculate the route.');
-                setAddressStatus('Choose a saved delivery address to optimize nearby stores.');
                 return false;
             }
-            setAddressStatus('Optimizing product offers and delivery route…');
             setRouteStatus('Calculating the best pickup route…');
             try {
                 const response = await fetch('/cust/cart-optimization-preview.php', {
@@ -1566,26 +1720,26 @@ $googleMapsMapIdJson = json_encode(
                             : 'Your requested store · ' + offer.shop_name)
                         : 'App recommendation · ' + offer.shop_name);
                     const elements = cartItemElements.get(item.product_id);
+                    if (!elements) {
+                        console.error('Cart item display elements are missing:', item.product_id);
+                        return;
+                    }
                     elements.preferenceButton.hidden = !item.customer_selected_shop_id;
                     elements.note.classList.remove('unavailable');
-                    elements.lineTotal.textContent = formatOfferLineTotal(item, offer);
                 });
                 const surchargeCheckbox = document.getElementById('confirmStoreSurcharge');
                 if (Number(result.selected_store_surcharge) > 0) surchargeCheckbox.checked = false;
                 updateSummary();
-                setAddressStatus(
-                    result.route_warning
-                        ? result.route_warning + ' Review the estimated plan and confirm your address.'
-                        : 'Delivery plan is current. Confirm your address and review any selected-store surcharge.',
-                    Boolean(result.route_warning)
-                );
+                if (result.route_warning) {
+                    setAddressStatus(result.route_warning + ' Review the estimated plan and confirm your address.', true);
+                }
                 return true;
             } catch (error) {
                 if (requestId !== optimizationRequestId) return false;
+                console.error('Delivery route optimization failed:', error);
                 deliveryQuote = null;
                 updateSummary();
                 setAddressStatus(error.message || 'The delivery plan could not be calculated.', true);
-                setRouteStatus('The route could not be calculated. Please refresh the plan.', true);
                 return false;
             }
         }
@@ -1791,43 +1945,11 @@ $googleMapsMapIdJson = json_encode(
             });
         });
 
-        const addressSelect = document.getElementById('deliveryAddress');
-        if (addressSelect) {
-            const confirmationBox = document.getElementById('addressConfirmation');
-            const confirmAddress = document.getElementById('confirmAddress');
+        const confirmAddress = document.getElementById('confirmAddress');
+        if (confirmAddress) {
             const proceedButton = document.getElementById('proceedToPay');
             const paymentStatus = document.getElementById('paymentStatus');
 
-            async function applySelectedAddress() {
-                const selectedOption = addressSelect.options[addressSelect.selectedIndex];
-                selectedDeliveryAddressId = addressSelect.value;
-                deliveryLocation = null;
-                confirmationBox.hidden = !selectedDeliveryAddressId;
-                confirmAddress.checked = false;
-                paymentStatus.textContent = '';
-
-                if (!selectedDeliveryAddressId || !selectedOption) {
-                    await refreshOptimization();
-                    return;
-                }
-
-                document.getElementById('confirmedAddress').textContent =
-                    selectedOption.dataset.addressLabel || '';
-                const latitude = selectedOption.dataset.latitude;
-                const longitude = selectedOption.dataset.longitude;
-                if (latitude !== '' && longitude !== ''
-                    && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))) {
-                    deliveryLocation = { lat: Number(latitude), lng: Number(longitude) };
-                    await refreshOptimization();
-                } else {
-                    setAddressStatus('This address has no map coordinates. Update it in Saved Addresses.', true);
-                    setRouteStatus('A map location is required to calculate the pickup route.', true);
-                    deliveryQuote = null;
-                    updateSummary();
-                }
-            }
-
-            addressSelect.addEventListener('change', applySelectedAddress);
             confirmAddress.addEventListener('change', updateSummary);
             document.getElementById('confirmStoreSurcharge').addEventListener('change', updateSummary);
             proceedButton.addEventListener('click', async () => {
@@ -1877,11 +1999,96 @@ $googleMapsMapIdJson = json_encode(
                     updateSummary();
                 }
             });
-            if (addressSelect.value) {
-                applySelectedAddress();
+            if (selectedDeliveryAddressId && deliveryLocation) {
+                refreshOptimization();
+            } else if (selectedDeliveryAddressId) {
+                setAddressStatus('This address has no map coordinates. Update it in Saved Addresses.', true);
+                updateSummary();
             }
         } else {
-            updateSummary();
+            if (cartData.length > 0) updateSummary();
+        }
+
+        const cartLocationForm = document.getElementById('cartLocationForm');
+        if (cartLocationForm) {
+            const addressSelect = document.getElementById('cartDeliveryAddress');
+            const locationStatus = document.getElementById('cartLocationStatus');
+            const saveLocationButton = document.getElementById('saveCartLocation');
+            cartLocationForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                const selectedOption = addressSelect.options[addressSelect.selectedIndex];
+                if (!selectedOption) {
+                    locationStatus.textContent = 'Choose a saved address.';
+                    return;
+                }
+
+                const addressId = Number(selectedOption.value);
+                if (String(addressId) === selectedDeliveryAddressId) {
+                    cartLocationDialog.close();
+                    return;
+                }
+
+                locationStatus.textContent = 'Updating your default delivery address…';
+                saveLocationButton.disabled = true;
+                try {
+                    const response = await fetch('/dukaan/api/customer-address.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            address_id: addressId,
+                            csrf_token: window.cartOrderRequest.csrf_token
+                        })
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Could not change your default delivery address.');
+                    }
+
+                    selectedDeliveryAddress = {
+                        id: addressId,
+                        latitude: selectedOption.dataset.latitude === ''
+                            ? null
+                            : Number(selectedOption.dataset.latitude),
+                        longitude: selectedOption.dataset.longitude === ''
+                            ? null
+                            : Number(selectedOption.dataset.longitude)
+                    };
+                    Array.from(addressSelect.options).forEach(option => {
+                        option.textContent = option.dataset.addressLabel
+                            + (Number(option.value) === addressId ? ' (Default)' : '');
+                    });
+                    window.cartDeliveryAddress = selectedDeliveryAddress;
+                    selectedDeliveryAddressId = String(addressId);
+                    deliveryLocation = selectedDeliveryAddress.latitude !== null
+                        && selectedDeliveryAddress.longitude !== null
+                        && Number.isFinite(selectedDeliveryAddress.latitude)
+                        && Number.isFinite(selectedDeliveryAddress.longitude)
+                        ? {
+                            lat: selectedDeliveryAddress.latitude,
+                            lng: selectedDeliveryAddress.longitude
+                        }
+                        : null;
+                    if (confirmAddress) confirmAddress.checked = false;
+                    const paymentStatus = document.getElementById('paymentStatus');
+                    if (paymentStatus) paymentStatus.textContent = '';
+                    document.dispatchEvent(new CustomEvent('customer-default-address-changed', {
+                        detail: { label: selectedOption.dataset.addressLabel || '' }
+                    }));
+
+                    cartLocationDialog.close();
+                    if (cartData.length > 0 && deliveryLocation) {
+                        await refreshOptimization();
+                    } else if (cartData.length > 0) {
+                        setAddressStatus('This address has no map coordinates. Update it in Saved Addresses.', true);
+                        updateSummary();
+                    }
+                } catch (error) {
+                    locationStatus.textContent = error.message
+                        || 'Could not change your default delivery address.';
+                } finally {
+                    saveLocationButton.disabled = false;
+                }
+            });
         }
     </script>
 </body>

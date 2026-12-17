@@ -2779,8 +2779,18 @@ $googleMapsApiKeyJson = json_encode(
                                             newTypeGroup.style.display = 'none';
                                             document.getElementById('product-type-label').textContent = option.label;
                                         }
+                                        const productChoice = document.getElementById('catalog_product_id');
+                                        productChoice.value = '';
+                                        document.getElementById('product-label').textContent = 'Select a product';
+                                        renderProductVariantRows(
+                                            document.getElementById('add-product-form').dataset.categoryName || ''
+                                        );
                                         closeSearchableDropdowns(document.getElementById('product-type-dropdown').closest('.modal-overlay'));
                                         updateCatalogOptions(true);
+                                        const categoryId = document.getElementById('product_category').value;
+                                        if (categoryId && categoryId !== 'new') {
+                                            loadProductCatalog(categoryId, document.getElementById('product-search').value.trim());
+                                        }
                                     }
 
                                     async function saveNewProductType() {
@@ -2825,6 +2835,10 @@ $googleMapsApiKeyJson = json_encode(
                                             document.getElementById('product-type-label').textContent = result.product_type.name;
                                             populateProductTypes();
                                             updateCatalogOptions(true);
+                                            const categoryId = document.getElementById('product_category').value;
+                                            if (categoryId && categoryId !== 'new') {
+                                                loadProductCatalog(categoryId, document.getElementById('product-search').value.trim());
+                                            }
                                             showToast(result.message, 'success');
                                         } catch (error) {
                                             showToast(error.message, 'error');
@@ -2892,7 +2906,8 @@ $googleMapsApiKeyJson = json_encode(
 
                                     async function loadProductCatalog(categoryId, query) {
                                         const requestId = ++productCatalogRequestId;
-                                        const cacheKey = categoryId + '|' + query.toLocaleLowerCase();
+                                        const productTypeId = document.getElementById('product_type_id').value;
+                                        const cacheKey = categoryId + '|' + productTypeId + '|' + query.toLocaleLowerCase();
                                         const cached = productCatalogCache.get(cacheKey);
                                         if (cached) {
                                             productCatalogCategoryId = categoryId;
@@ -2910,7 +2925,7 @@ $googleMapsApiKeyJson = json_encode(
                                             const params = new URLSearchParams({
                                                 action: 'products',
                                                 category_id: categoryId,
-                                                product_type_id: document.getElementById('product_type_id').value,
+                                                product_type_id: productTypeId,
                                                 search: query
                                             });
                                             const response = await fetch('api/products.php?' + params.toString(), {
@@ -2922,6 +2937,7 @@ $googleMapsApiKeyJson = json_encode(
                                             }
                                             if (requestId !== productCatalogRequestId
                                                 || document.getElementById('product_category').value !== categoryId
+                                                || document.getElementById('product_type_id').value !== productTypeId
                                                 || document.getElementById('product-search').value.trim() !== query) return;
 
                                             productCatalog = result.catalog;
@@ -3024,11 +3040,53 @@ $googleMapsApiKeyJson = json_encode(
                                             options,
                                             productChoice.value,
                                             'No matching products.',
-                                            option => {
+                                            async option => {
                                                 productChoice.value = option.value;
                                                 productLabel.textContent = option.label;
                                                 closeSearchableDropdowns(document.getElementById('product-dropdown').closest('.modal-overlay'));
-                                                toggleNewProduct();
+                                                if (option.value === 'new') {
+                                                    renderProductVariantRows(categoryName);
+                                                    toggleNewProduct();
+                                                    return;
+                                                }
+                                                const selectedCategoryId = categoryChoice;
+                                                const selectedProductTypeId = document.getElementById('product_type_id').value;
+                                                const form = productChoice.closest('form');
+                                                const isCurrentSelection = () => form.isConnected
+                                                    && productChoice.value === option.value
+                                                    && form.elements.category_choice.value === selectedCategoryId
+                                                    && form.elements.product_type_id.value === selectedProductTypeId;
+                                                if (!selectedProductTypeId) {
+                                                    renderProductVariantRows(categoryName);
+                                                    toggleNewProduct();
+                                                    return;
+                                                }
+                                                const params = new URLSearchParams({
+                                                    action: 'variant_defaults',
+                                                    category_id: selectedCategoryId,
+                                                    product_type_id: selectedProductTypeId,
+                                                    catalog_product_id: option.value
+                                                });
+                                                try {
+                                                    const response = await fetch('api/products.php?' + params.toString(), {
+                                                        headers: { 'Accept': 'application/json' }
+                                                    });
+                                                    const result = await response.json();
+                                                    if (!response.ok || !result.success) {
+                                                        throw new Error(result.message || 'Unable to load product variant defaults.');
+                                                    }
+                                                    if (!isCurrentSelection()) return;
+                                                    const variants = result.variants.map(variant => ({
+                                                        attributes: variant.attributes
+                                                    }));
+                                                    renderProductVariantRows(categoryName, variants.length ? variants : null);
+                                                    toggleNewProduct();
+                                                } catch (error) {
+                                                    if (!isCurrentSelection()) return;
+                                                    renderProductVariantRows(categoryName);
+                                                    toggleNewProduct();
+                                                    showToast(error.message, 'error');
+                                                }
                                             },
                                             statusMessage
                                         );

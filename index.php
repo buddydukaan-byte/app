@@ -195,6 +195,7 @@ $googleMapsApiKeyJson = json_encode(
             text-decoration: none;
             white-space: nowrap;
         }
+        .account-link svg { display: none; }
                 .cart-link {
                     position: relative;
                     display: flex;
@@ -294,18 +295,10 @@ $googleMapsApiKeyJson = json_encode(
                         font-size: 0;
                         margin-left: 8px;
                     }
-                    .account-link::before {
-                        content: "";
-                        width: 22px;
-                        height: 22px;
-                        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23116238' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'%3E%3C/path%3E%3Ccircle cx='12' cy='7' r='4'%3E%3C/circle%3E%3C/svg%3E") center/contain no-repeat;
-                    }
+                    .account-link svg { display: block; width: 22px; height: 22px; }
                     .account-link:hover {
                         background: var(--green);
                         color: white;
-                    }
-                    .account-link:hover::before {
-                        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'%3E%3C/path%3E%3Ccircle cx='12' cy='7' r='4'%3E%3C/circle%3E%3C/svg%3E") center/contain no-repeat;
                     }
                     .cart-link {
                         display: flex !important;
@@ -330,18 +323,10 @@ $googleMapsApiKeyJson = json_encode(
                         text-decoration: none;
                         font-size: 0;
                     }
-                    .account-link::before {
-                        content: "";
-                        width: 22px;
-                        height: 22px;
-                        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23116238' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'%3E%3C/path%3E%3Ccircle cx='12' cy='7' r='4'%3E%3C/circle%3E%3C/svg%3E") center/contain no-repeat;
-                    }
+                    .account-link svg { display: block; width: 22px; height: 22px; }
                     .account-link:hover {
                         background: var(--green);
                         color: white;
-                    }
-                    .account-link:hover::before {
-                        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'%3E%3C/path%3E%3Ccircle cx='12' cy='7' r='4'%3E%3C/circle%3E%3C/svg%3E") center/contain no-repeat;
                     }
                 }
         main { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
@@ -683,6 +668,10 @@ $googleMapsApiKeyJson = json_encode(
                    href="<?= $customerIsLoggedIn ? '/cust/dashboard.php' : '/cust/sign_in.php' ?>"
                    id="accountLink"
                    aria-label="<?= $customerIsLoggedIn ? 'My Account' : 'Sign in' ?>">
+                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                       <circle cx="12" cy="7" r="4"></circle>
+                       <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                   </svg>
                     <?= $customerIsLoggedIn ? 'My Account' : 'Sign in' ?>
                 </a>
                 <a class="cart-link" href="/cust/cart.php" id="cartLink" style="display: none;" aria-label="Shopping Cart">

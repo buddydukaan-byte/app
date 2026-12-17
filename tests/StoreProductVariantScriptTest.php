@@ -39,7 +39,12 @@ try {
 }
 
 foreach ([
-    'store_selected_variant',
+    'store-variant-quantity-control',
+    'changeStoreProductQuantity(group, variant, currentQuantity - 1)',
+    'changeStoreProductQuantity(group, variant, currentQuantity + 1)',
+    'increaseButton.disabled = !isAvailable || currentQuantity >= stockQuantity',
+    'Edit variants (',
+    "addButton.textContent = 'Add'",
     'quantity-control',
     'remove_from_cart',
     'update_cart',
@@ -58,7 +63,7 @@ foreach ([
 
 $changeStart = strpos($script, 'function changeStoreProductQuantity');
 $optimisticUpdate = strpos($script, 'storeCartQuantities.set(productId, quantity)', $changeStart);
-$syncStart = strpos($script, 'if (storeCartStateReady) synchronizeStoreProductQuantity(group, variant);', $changeStart);
+$syncStart = strpos($script, 'if (storeCartStateReady) return synchronizeStoreProductQuantity(group, variant);', $changeStart);
 if ($changeStart === false || $optimisticUpdate === false || $syncStart === false
     || $optimisticUpdate > $syncStart
     || str_contains(substr($script, $changeStart, $syncStart - $changeStart), 'busyStoreProducts.has')) {
