@@ -60,5 +60,30 @@ if (!str_contains($script, 'Add a per-unit packaging charge')
     || !str_contains($script, 'packaging_charge: packagingCharge')) {
     throw new RuntimeException('Packaging charge options are missing from product variant editing and save.');
 }
+if (!str_contains($script, "action: 'variant_defaults'")
+    || !str_contains($script, 'attributes: variant.attributes')
+    || !str_contains($script, 'renderProductVariantRows(categoryName, variants.length ? variants : null)')) {
+    throw new RuntimeException('Cross-store variant attributes are not loaded into the add-product form.');
+}
+if (!str_contains($script, 'categoryId + \'|\' + productTypeId + \'|\' + query.toLocaleLowerCase()')) {
+    throw new RuntimeException('Product catalog results are not cached per selected product type.');
+}
+
+$productsApi = file_get_contents(__DIR__ . '/../dukaan/api/products.php');
+if ($productsApi === false) {
+    throw new RuntimeException('The products API could not be read.');
+}
+foreach ([
+    "if (\$action === 'variant_defaults')",
+    'JOIN shops s ON s.id = p.shop_id',
+    'AND s.is_active = TRUE',
+    'AND s.is_online = TRUE',
+    'SELECT p.variant_attributes',
+    "\$variants[] = ['attributes' => \$attributes]",
+] as $requiredFragment) {
+    if (!str_contains($productsApi, $requiredFragment)) {
+        throw new RuntimeException('Cross-store variant defaults are missing API behavior: ' . $requiredFragment);
+    }
+}
 
 echo "Dashboard product variant script test passed.\n";

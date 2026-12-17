@@ -1,9 +1,28 @@
 <?php
+$customerSessionLifetime = 60 * 60 * 24 * 30;
+$customerSessionCookieSecure = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off';
+ini_set('session.gc_maxlifetime', (string)$customerSessionLifetime);
+session_set_cookie_params([
+    'lifetime' => $customerSessionLifetime,
+    'path' => '/',
+    'secure' => $customerSessionCookieSecure,
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
 session_start();
 require_once __DIR__ . '/../src/CustomerAuth.php';
 require_once __DIR__ . '/../src/CustomerReturnPath.php';
 
 $redirectAfterSignIn = static function (): void {
+    $customerSessionLifetime = 60 * 60 * 24 * 30;
+    $customerSessionCookieSecure = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off';
+    setcookie(session_name(), session_id(), [
+        'expires' => time() + $customerSessionLifetime,
+        'path' => '/',
+        'secure' => $customerSessionCookieSecure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
     $returnPath = CustomerReturnPath::validate((string)($_SESSION['customer_signin_return_path'] ?? ''));
     unset($_SESSION['customer_signin_return_path']);
     header('Location: ' . ($returnPath ?? '/index.php'));

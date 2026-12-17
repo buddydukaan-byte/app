@@ -800,18 +800,30 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         .store-variant-options { display: grid; gap: 8px; }
         .store-variant-option {
             display: grid;
-            grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr) auto;
             align-items: center;
             gap: 10px;
             padding: 10px;
             border: 1px solid var(--border);
             border-radius: 10px;
-            cursor: pointer;
         }
-        .store-variant-option:has(input:checked) { border-color: var(--primary); background: var(--primary-light); }
-        .store-variant-option:has(input:disabled) { opacity: .58; cursor: not-allowed; }
+        .store-variant-option-details { min-width: 0; display: grid; gap: 4px; }
         .store-variant-option-name { min-width: 0; font-size: .86rem; font-weight: 700; }
         .store-variant-option-price { font-size: .82rem; font-weight: 700; white-space: nowrap; }
+        .store-variant-quantity-control { display: flex; align-items: center; gap: 4px; }
+        .store-variant-quantity-control button {
+            min-width: 34px;
+            min-height: 34px;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--primary);
+            background: var(--card);
+            font-weight: 750;
+            cursor: pointer;
+        }
+        .store-variant-quantity-control button:disabled { opacity: .55; cursor: not-allowed; }
+        .store-variant-quantity-value { min-width: 22px; text-align: center; font-weight: 700; }
         .store-variant-dialog-actions { display: flex; gap: 10px; margin-top: 16px; }
         .store-variant-dialog-actions button {
             flex: 1;
@@ -822,8 +834,6 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             cursor: pointer;
         }
         .store-variant-dialog-cancel { border: 1px solid var(--border) !important; color: var(--text); background: var(--card); }
-        .store-variant-dialog-confirm { color: #fff; background: var(--primary); }
-        .store-variant-dialog-confirm:disabled { opacity: .6; cursor: not-allowed; }
 
         /* Empty State */
         .empty-state {
@@ -1271,15 +1281,14 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
 
     <?php if ($storeActive): ?>
         <dialog id="storeVariantDialog" class="store-variant-dialog" aria-labelledby="storeVariantDialogTitle">
-            <form method="dialog" class="store-variant-dialog-content" id="storeVariantDialogForm">
-                <h2 id="storeVariantDialogTitle">Choose a variant</h2>
+            <div class="store-variant-dialog-content">
+                <h2 id="storeVariantDialogTitle">Choose variants</h2>
                 <p id="storeVariantProductName"></p>
                 <div class="store-variant-options" id="storeVariantOptions"></div>
                 <div class="store-variant-dialog-actions">
-                    <button type="button" class="store-variant-dialog-cancel" id="storeVariantDialogCancel">Cancel</button>
-                    <button type="submit" class="store-variant-dialog-confirm" id="storeVariantDialogConfirm">Add to cart</button>
+                    <button type="button" class="store-variant-dialog-cancel" id="storeVariantDialogCancel">Close</button>
                 </div>
-            </form>
+            </div>
         </dialog>
     <?php endif; ?>
 
@@ -1390,16 +1399,13 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
         const busyStoreProducts = new Set();
         const touchedStoreProducts = new Set();
         const storeVariantDialog = document.getElementById('storeVariantDialog');
-        const storeVariantDialogForm = document.getElementById('storeVariantDialogForm');
         const storeVariantDialogTitle = document.getElementById('storeVariantDialogTitle');
         const storeVariantProductName = document.getElementById('storeVariantProductName');
         const storeVariantOptions = document.getElementById('storeVariantOptions');
-        const storeVariantDialogConfirm = document.getElementById('storeVariantDialogConfirm');
         const storeVariantDialogCancel = document.getElementById('storeVariantDialogCancel');
         let serverStoreCartCount = 0;
         let storeCartStateHydrated = false;
         let storeCartStateReady = false;
-        let pendingStoreVariantGroup = null;
 
         function formatStorePrice(value) {
             return new Intl.NumberFormat('en-IN', {
@@ -1419,11 +1425,27 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
 
         function renderStoreProductCartControl(group) {
             if (!storeIsActive) return;
+            group.control.replaceChildren();
+            if (group.variants.length > 1) {
+                const selectedCount = group.variants.filter(variant =>
+                    (storeCartQuantities.get(Number(variant.id)) || 0) > 0
+                ).length;
+                const hasAvailableVariant = group.variants.some(variant => Number(variant.stock_quantity) > 0);
+                const variantButton = document.createElement('button');
+                variantButton.type = 'button';
+                variantButton.className = 'add-to-cart-btn';
+                variantButton.textContent = selectedCount > 0
+                    ? `Edit variants (${selectedCount} selected)`
+                    : 'Choose variants';
+                variantButton.disabled = !hasAvailableVariant && selectedCount === 0;
+                variantButton.addEventListener('click', () => openStoreVariantDialog(group));
+                group.control.appendChild(variantButton);
+                return;
+            }
             const selectedVariant = group.selectedVariant;
             const productId = selectedVariant ? Number(selectedVariant.id) : 0;
             const quantity = productId ? storeCartQuantities.get(productId) || 0 : 0;
             const allOutOfStock = group.variants.every(variant => Number(variant.stock_quantity) <= 0);
-            group.control.replaceChildren();
 
             if (!selectedVariant || quantity === 0) {
                 const addButton = document.createElement('button');
@@ -1431,7 +1453,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 addButton.className = 'add-to-cart-btn';
                 addButton.textContent = allOutOfStock
                     ? 'Out of Stock'
-                    : group.variants.length > 1 ? 'Choose variant' : 'ADD';
+                    : 'ADD';
                 addButton.disabled = allOutOfStock;
                 addButton.addEventListener('click', () => {
                     if (group.variants.length > 1) {
@@ -1481,33 +1503,26 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                 return;
             }
 
-            pendingStoreVariantGroup = group;
-            storeVariantDialogTitle.textContent = 'Choose a variant';
-            storeVariantProductName.textContent = group.variants[0].name;
+            storeVariantDialogTitle.textContent = 'Choose variants';
+            storeVariantProductName.textContent = group.variants[0].name
+                + ': Add each variant, then use + or − to manage quantities. Your cart updates as you make changes.';
             storeVariantOptions.replaceChildren();
-            let firstAvailableOption = true;
 
             group.variants.forEach((variant, index) => {
-                const label = document.createElement('label');
-                label.className = 'store-variant-option';
-
-                const radio = document.createElement('input');
-                radio.type = 'radio';
-                radio.name = 'store_selected_variant';
-                radio.value = String(index);
-                radio.required = true;
-                radio.disabled = Number(variant.stock_quantity) <= 0;
-                if (!radio.disabled && firstAvailableOption) {
-                    radio.checked = true;
-                    firstAvailableOption = false;
-                }
+                const row = document.createElement('div');
+                row.className = 'store-variant-option';
+                const productId = Number(variant.id);
+                const stockQuantity = Number(variant.stock_quantity);
+                const isAvailable = Number.isFinite(stockQuantity) && stockQuantity > 0;
+                const details = document.createElement('div');
+                details.className = 'store-variant-option-details';
 
                 const name = document.createElement('span');
                 name.className = 'store-variant-option-name';
                 name.textContent = variant.variant_name
                     || variant.unit
                     || `Variant ${index + 1}`;
-                if (radio.disabled) name.textContent += ' (Out of stock)';
+                if (!isAvailable) name.textContent += ' (Out of stock)';
 
                 const price = document.createElement('span');
                 price.className = 'store-variant-option-price';
@@ -1516,32 +1531,65 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                     price.textContent += ' + ' + formatStorePrice(variant.packaging_charge) + ' packaging/unit';
                 }
 
-                label.append(radio, name, price);
-                storeVariantOptions.appendChild(label);
-            });
+                details.append(name, price);
+                const quantityControl = document.createElement('div');
+                quantityControl.className = 'store-variant-quantity-control';
+                const renderQuantityControl = () => {
+                    const currentQuantity = storeCartQuantities.get(productId) || 0;
+                    quantityControl.replaceChildren();
+                    if (currentQuantity === 0) {
+                        const addButton = document.createElement('button');
+                        addButton.type = 'button';
+                        addButton.textContent = 'Add';
+                        addButton.disabled = !isAvailable;
+                        addButton.setAttribute('aria-label', `Add ${name.textContent} to cart`);
+                        addButton.addEventListener('click', async () => {
+                            const update = changeStoreProductQuantity(group, variant, 1);
+                            renderQuantityControl();
+                            await update;
+                            renderQuantityControl();
+                        });
+                        quantityControl.appendChild(addButton);
+                        return;
+                    }
 
-            storeVariantDialogConfirm.disabled = firstAvailableOption;
+                    const decreaseButton = document.createElement('button');
+                    decreaseButton.type = 'button';
+                    decreaseButton.textContent = '−';
+                    decreaseButton.setAttribute('aria-label', `Decrease ${name.textContent} quantity`);
+                    decreaseButton.addEventListener('click', async () => {
+                        const update = changeStoreProductQuantity(group, variant, currentQuantity - 1);
+                        renderQuantityControl();
+                        await update;
+                        renderQuantityControl();
+                    });
+                    const quantity = document.createElement('span');
+                    quantity.className = 'store-variant-quantity-value';
+                    quantity.textContent = String(currentQuantity);
+                    quantity.setAttribute('aria-live', 'polite');
+                    const increaseButton = document.createElement('button');
+                    increaseButton.type = 'button';
+                    increaseButton.textContent = '+';
+                    increaseButton.disabled = !isAvailable || currentQuantity >= stockQuantity;
+                    increaseButton.setAttribute('aria-label', `Increase ${name.textContent} quantity`);
+                    increaseButton.addEventListener('click', async () => {
+                        const update = changeStoreProductQuantity(group, variant, currentQuantity + 1);
+                        renderQuantityControl();
+                        await update;
+                        renderQuantityControl();
+                    });
+                    quantityControl.append(decreaseButton, quantity, increaseButton);
+                };
+                renderQuantityControl();
+                row.append(details, quantityControl);
+                storeVariantOptions.appendChild(row);
+            });
             storeVariantDialog.showModal();
         }
 
         if (storeIsActive) {
             storeVariantDialogCancel.addEventListener('click', () => {
-                pendingStoreVariantGroup = null;
                 storeVariantDialog.close();
-            });
-            storeVariantDialog.addEventListener('close', () => {
-                pendingStoreVariantGroup = null;
-            });
-            storeVariantDialogForm.addEventListener('submit', event => {
-                event.preventDefault();
-                const selected = storeVariantDialogForm.querySelector('input[name="store_selected_variant"]:checked');
-                if (!selected || !pendingStoreVariantGroup) return;
-                const group = pendingStoreVariantGroup;
-                const variant = group.variants[Number(selected.value)];
-                pendingStoreVariantGroup = null;
-                storeVariantDialog.close();
-                group.selectedVariant = variant;
-                changeStoreProductQuantity(group, variant, 1);
             });
         }
 
@@ -1575,7 +1623,7 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             group.status.classList.remove('is-success');
             renderStoreProductCartControl(group);
 
-            if (storeCartStateReady) synchronizeStoreProductQuantity(group, variant);
+            if (storeCartStateReady) return synchronizeStoreProductQuantity(group, variant);
         }
 
         async function synchronizeStoreProductQuantity(group, variant) {

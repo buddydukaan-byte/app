@@ -320,6 +320,85 @@ try {
             }
             respond(200, ['success' => true, 'catalog' => $catalog, 'has_more' => $hasMore]);
         }
+        if ($action === 'variant_defaults') {
+            $categoryId = filter_var($_GET['category_id'] ?? null, FILTER_VALIDATE_INT);
+            $productTypeId = filter_var($_GET['product_type_id'] ?? null, FILTER_VALIDATE_INT);
+            $catalogProductId = filter_var($_GET['catalog_product_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$categoryId || $categoryId < 1
+                || !$productTypeId || $productTypeId < 1
+                || !$catalogProductId || $catalogProductId < 1) {
+                respond(422, ['success' => false, 'message' => 'Choose a category, product type, and product.']);
+            }
+
+            $catalogStmt = $pdo->prepare(
+                'SELECT category.name
+                 FROM product_catalog catalog
+                 JOIN product_categories category ON category.id = catalog.product_category_id
+                 WHERE catalog.id = ?
+                   AND catalog.product_category_id = ?
+                   AND catalog.product_type_id = ?'
+            );
+            $catalogStmt->execute([$catalogProductId, $categoryId, $productTypeId]);
+            $categoryName = $catalogStmt->fetchColumn();
+            if (!is_string($categoryName) || $categoryName === '') {
+                respond(422, ['success' => false, 'message' => 'The selected product does not match this category and product type.']);
+            }
+
+            $fields = ProductCategoryConfig::fields($categoryName);
+            if ($fields === []) {
+                respond(200, ['success' => true, 'variants' => []]);
+            }
+
+            $variantStmt = $pdo->prepare(
+                'SELECT p.variant_attributes
+                 FROM products p
+                 JOIN shops s ON s.id = p.shop_id
+                 WHERE p.catalog_product_id = ?
+                   AND p.category_id = ?
+                   AND p.product_type_id = ?
+                   AND p.is_active = TRUE
+                   AND s.is_active = TRUE
+                   AND s.is_online = TRUE
+                 ORDER BY p.updated_at DESC, p.id DESC'
+            );
+            $variantStmt->execute([$catalogProductId, $categoryId, $productTypeId]);
+            $variants = [];
+            $seenAttributes = [];
+            foreach ($variantStmt->fetchAll(PDO::FETCH_COLUMN) as $variantAttributesJson) {
+                $storedAttributes = json_decode((string)$variantAttributesJson, true, 512, JSON_THROW_ON_ERROR);
+                if (!is_array($storedAttributes)) {
+                    continue;
+                }
+
+                $attributes = [];
+                $hasRequiredAttributes = true;
+                foreach ($fields as $field) {
+                    $value = $storedAttributes[$field['key']] ?? '';
+                    $value = is_scalar($value) ? trim((string)$value) : '';
+                    if ($field['required'] && $value === '') {
+                        $hasRequiredAttributes = false;
+                    }
+                    if ($value !== '') {
+                        $attributes[$field['key']] = $value;
+                    }
+                }
+                if (!$hasRequiredAttributes || $attributes === []) {
+                    continue;
+                }
+
+                $attributesKey = json_encode(
+                    $attributes,
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+                );
+                if (isset($seenAttributes[$attributesKey])) {
+                    continue;
+                }
+                $seenAttributes[$attributesKey] = true;
+                $variants[] = ['attributes' => $attributes];
+            }
+
+            respond(200, ['success' => true, 'variants' => $variants]);
+        }
         if ($action !== 'list') {
             respond(400, ['success' => false, 'message' => 'Unsupported product request.']);
         }
