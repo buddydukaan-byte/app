@@ -612,6 +612,13 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
             transform: translate(-50%, -50%);
             object-fit: contain;
         }
+        .product-details-image-link {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            display: block;
+        }
+        .product-details-image-link:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
 
         .product-slider-control {
             position: absolute;
@@ -1219,17 +1226,23 @@ $publicBusinessDocuments = ShopBusinessDocuments::forPublicDisplay(
                                     ?>
                                     <article class="product-card store-product-card" data-product-variants="<?= htmlspecialchars($variantCartJson, ENT_QUOTES, 'UTF-8') ?>">
                                         <div class="product-image">
+                                            <a
+                                                class="product-details-image-link"
+                                                href="/product_details.php?product_id=<?= (int)$product['id'] ?>&amp;return_to=<?= rawurlencode('/dukaan/store.php?slug=' . (string)$shop['slug']) ?>"
+                                                aria-label="View details for <?= htmlspecialchars((string)$product['name'], ENT_QUOTES, 'UTF-8') ?>"
+                                            >
                                             <?php if (!empty($productImages)): ?>
                                                 <?php foreach ($productImages as $imageIndex => $imageUrl): ?>
                                                     <img class="product-slide" src="<?= htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8') ?> image <?= $imageIndex + 1 ?>" style="display: <?= $imageIndex === 0 ? 'block' : 'none' ?>;" onerror="retryDriveImage(this)">
                                                 <?php endforeach; ?>
-                                                <?php if (count($productImages) > 1): ?>
-                                                    <button type="button" class="product-slider-control product-slider-prev" aria-label="Previous product image" onclick="changeProductSlide(this, -1)">&#8249;</button>
-                                                    <button type="button" class="product-slider-control product-slider-next" aria-label="Next product image" onclick="changeProductSlide(this, 1)">&#8250;</button>
-                                                    <span class="product-slider-counter" aria-live="polite">1 / <?= count($productImages) ?></span>
-                                                <?php endif; ?>
                                             <?php else: ?>
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg>
+                                            <?php endif; ?>
+                                            </a>
+                                            <?php if (count($productImages) > 1): ?>
+                                                <button type="button" class="product-slider-control product-slider-prev" aria-label="Previous product image" onclick="changeProductSlide(this, -1)">&#8249;</button>
+                                                <button type="button" class="product-slider-control product-slider-next" aria-label="Next product image" onclick="changeProductSlide(this, 1)">&#8250;</button>
+                                                <span class="product-slider-counter" aria-live="polite">1 / <?= count($productImages) ?></span>
                                             <?php endif; ?>
                                             <?php if ($product['is_featured']): ?>
                                                 <span class="product-badge">Featured</span>

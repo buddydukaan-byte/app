@@ -281,6 +281,8 @@ if ($categoryNameJson === false) {
             overflow: hidden;
             background: #f7faf7;
         }
+        .product-details-link { width: 100%; height: 100%; display: grid; place-items: center; }
+        .product-details-link:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
         .product-image img { width: 86%; height: 86%; object-fit: contain; }
         .image-placeholder { color: #83a48b; font-size: 2rem; }
         .product-info { min-width: 0; flex: 1; padding: 12px; display: flex; flex-direction: column; align-items: flex-start; }
@@ -956,6 +958,13 @@ if ($categoryNameJson === false) {
 
             const imageFrame = document.createElement('div');
             imageFrame.className = 'product-image';
+            const imageLink = document.createElement('a');
+            imageLink.className = 'product-details-link';
+            const returnTo = window.location.pathname + window.location.search;
+            imageLink.href = '/product_details.php?product_id='
+                + encodeURIComponent(String(product.id))
+                + '&return_to=' + encodeURIComponent(returnTo);
+            imageLink.setAttribute('aria-label', `View details for ${product.name}`);
             const imageUrl = Array.isArray(product.images)
                 ? product.images.map(getProductImageCandidates).find(candidates => candidates.length) || []
                 : [];
@@ -977,14 +986,15 @@ if ($categoryNameJson === false) {
                     fallback.textContent = '▧';
                     imageFrame.appendChild(fallback);
                 };
-                imageFrame.appendChild(image);
+                imageLink.appendChild(image);
             } else {
                 const fallback = document.createElement('span');
                 fallback.className = 'image-placeholder';
                 fallback.setAttribute('aria-hidden', 'true');
                 fallback.textContent = '▧';
-                imageFrame.appendChild(fallback);
+                imageLink.appendChild(fallback);
             }
+            imageFrame.appendChild(imageLink);
 
             const info = document.createElement('div');
             info.className = 'product-info';
