@@ -68,6 +68,26 @@ if (!str_contains($script, "action: 'variant_defaults'")
 if (!str_contains($script, 'categoryId + \'|\' + productTypeId + \'|\' + query.toLocaleLowerCase()')) {
     throw new RuntimeException('Product catalog results are not cached per selected product type.');
 }
+foreach ([
+    'id="hsn-search-mode"',
+    'id="hsn-search-input"',
+    'name="hsn_code"',
+    'name="hsn_description"',
+    'name="gst_rate"',
+    'search_by: searchMode.value',
+    'Selected HSN ',
+] as $requiredFragment) {
+    if (!str_contains($script, $requiredFragment)) {
+        throw new RuntimeException('The product HSN lookup form is missing: ' . $requiredFragment);
+    }
+}
+
+$hsnApi = file_get_contents(__DIR__ . '/../dukaan/api/hsn-suggestions.php');
+if ($hsnApi === false
+    || !str_contains($hsnApi, 'services.gst.gov.in/commonservices/hsn/search/qsearch')
+    || !str_contains($hsnApi, "\$_GET['search_by']")) {
+    throw new RuntimeException('The authenticated GST Portal HSN suggestion API is missing.');
+}
 
 $productsApi = file_get_contents(__DIR__ . '/../dukaan/api/products.php');
 if ($productsApi === false) {

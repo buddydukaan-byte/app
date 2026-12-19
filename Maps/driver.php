@@ -42,7 +42,20 @@ try {
     <?php
     exit;
 }
-$initialData = mapsJsonForHtml(['assignments' => $assignments]);
+$requestedTrackingId = filter_var($_GET['tracking_id'] ?? null, FILTER_VALIDATE_INT);
+$selectedTrackingId = null;
+if ($requestedTrackingId !== false && $requestedTrackingId !== null && $requestedTrackingId > 0) {
+    foreach ($assignments as $assignment) {
+        if ((int)$assignment['id'] === $requestedTrackingId) {
+            $selectedTrackingId = $requestedTrackingId;
+            break;
+        }
+    }
+}
+$initialData = mapsJsonForHtml([
+    'assignments' => $assignments,
+    'selected_tracking_id' => $selectedTrackingId,
+]);
 $googleMapsApiKey = (string)($_ENV['GOOGLE_MAPS_JS_API_KEY'] ?? $_ENV['GOOGLE_MAPS_API_KEY'] ?? '');
 $csrfToken = mapsCsrfToken();
 ?>

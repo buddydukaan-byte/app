@@ -4,8 +4,11 @@ $dashboard = file_get_contents(__DIR__ . '/../Delivery/dashboard.php');
 $trackingService = file_get_contents(__DIR__ . '/../Maps/TrackingService.php');
 $trackingApi = file_get_contents(__DIR__ . '/../Delivery/tracking-api.php');
 $confirmation = file_get_contents(__DIR__ . '/../cust/order-confirmation.php');
+$trackingPage = file_get_contents(__DIR__ . '/../Maps/driver.php');
+$trackingScript = file_get_contents(__DIR__ . '/../Maps/assets/tracking.js');
 
-if ($dashboard === false || $trackingService === false || $trackingApi === false || $confirmation === false) {
+if ($dashboard === false || $trackingService === false || $trackingApi === false
+    || $confirmation === false || $trackingPage === false || $trackingScript === false) {
     throw new RuntimeException('Delivery acceptance sources could not be read.');
 }
 
@@ -14,11 +17,18 @@ foreach ([
     'Accept delivery request',
     "action: 'status'",
     "status: 'assigned'",
-    'window.location.reload',
+    "window.location.assign(",
+    "'/Delivery/tracking.php?tracking_id='",
 ] as $fragment) {
     if (!str_contains($dashboard, $fragment)) {
         throw new RuntimeException('Dashboard acceptance fragment is missing: ' . $fragment);
     }
+}
+
+if (!str_contains($trackingPage, "'selected_tracking_id' => \$selectedTrackingId")
+    || !str_contains($trackingScript, 'data.selected_tracking_id')
+    || !str_contains($trackingScript, 'selectedAssignmentId = String(selected.id)')) {
+    throw new RuntimeException('An accepted assignment must open the corresponding tracking route.');
 }
 
 foreach ([

@@ -3,6 +3,7 @@ require_once __DIR__ . '/../../src/ShopSession.php';
 ShopSession::start();
 header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../../src/GoogleDriveFileLink.php';
+require_once __DIR__ . '/../../src/CustomerInvoiceSchema.php';
 
 function respond(int $status, array $body): void
 {
@@ -19,7 +20,9 @@ function fetchShopProduct(PDO $pdo, int $productId, int $shopId, int $userId): ?
                 pt.name AS base_product_type,
                 p.price, p.packaging_charge_enabled, p.packaging_charge,
                 p.purchase_price, p.compare_at_price,
-                p.stock_quantity, p.unit, p.description, p.images, p.is_featured, p.is_active
+                p.stock_quantity, p.unit, p.description, p.images,
+                p.hsn_code, p.hsn_description, p.gst_rate,
+                p.is_featured, p.is_active
          FROM products p
          LEFT JOIN product_types pt ON pt.id = p.product_type_id
          WHERE p.id = ? AND p.shop_id = ? AND p.user_id = ?'
@@ -181,6 +184,7 @@ require_once __DIR__ . '/../../src/ProductCategoryConfig.php';
 try {
     $auth = new Auth();
     $pdo = $auth->getDbConnection();
+    CustomerInvoiceSchema::ensureSellerProductSchema($pdo);
     $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
     $productTypeColumnStmt = $pdo->prepare(
         'SELECT EXISTS (
@@ -233,6 +237,11 @@ try {
     if (!$shopStmt->fetchColumn()) {
         respond(403, ['success' => false, 'message' => 'The selected store is not available to your account.']);
     }
+    $shopTaxStatement = $pdo->prepare(
+        'SELECT gst_registration_type FROM shops WHERE id = ? AND user_id = ?'
+    );
+    $shopTaxStatement->execute([(int)$shopId, $userId]);
+    $shopGstRegistrationType = (string)$shopTaxStatement->fetchColumn();
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $action = $_GET['action'] ?? 'list';
@@ -408,7 +417,9 @@ try {
                     pt.name AS base_product_type,
                     p.price, p.packaging_charge_enabled, p.packaging_charge,
                     p.purchase_price, p.compare_at_price,
-                    p.stock_quantity, p.unit, p.description, p.images, p.is_featured, p.is_active
+                    p.stock_quantity, p.unit, p.description, p.images,
+                    p.hsn_code, p.hsn_description, p.gst_rate,
+                    p.is_featured, p.is_active
              FROM products p
              LEFT JOIN product_types pt ON pt.id = p.product_type_id
              WHERE p.shop_id = ? AND p.user_id = ? AND p.is_active = TRUE
@@ -528,6 +539,10 @@ try {
             $mrp = $mrpInput === '' ? null : importExcelNumber($mrpInput);
             $stock = importExcelInteger(importExcelValue($row, 'stock_quantity'));
             $featured = importExcelBoolean(importExcelValue($row, 'featured'));
+            $hsnCode = importExcelValue($row, 'hsn_code');
+            $hsnDescription = importExcelValue($row, 'hsn_description');
+            $gstRateInput = importExcelValue($row, 'gst_rate');
+            $gstRate = $gstRateInput === '' ? null : importExcelNumber($gstRateInput);
 
             $invalidField = null;
             if (strcasecmp($categoryName, (string)$selectedCategory['name']) !== 0) {
@@ -550,6 +565,14 @@ try {
                 $invalidField = 'stock_quantity';
             } elseif ($featured === null) {
                 $invalidField = 'featured';
+            } elseif (preg_match('/\A[0-9]{4}(?:[0-9]{2}){0,2}\z/', $hsnCode) !== 1) {
+                $invalidField = 'hsn_code (enter a 4, 6, or 8 digit code)';
+            } elseif (strlen($hsnDescription) > 255) {
+                $invalidField = 'hsn_description';
+            } elseif ($gstRateInput !== '' && ($gstRate === false || $gstRate < 0 || $gstRate > 100)) {
+                $invalidField = 'gst_rate';
+            } elseif ($shopGstRegistrationType === 'regular' && $gstRate === null) {
+                $invalidField = 'gst_rate (required for regular GST stores)';
             }
             if ($invalidField !== null) {
                 throw new InvalidArgumentException(
@@ -635,6 +658,7 @@ try {
                     'UPDATE products SET
                         category_id = ?, product_type_id = ?, name = ?, category = ?, product_type = ?, description = ?,
                         price = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?, unit = ?,
+                        hsn_code = ?, hsn_description = ?, gst_rate = ?,
                         is_featured = ?, is_active = TRUE, updated_at = NOW()
                      WHERE id = ? AND shop_id = ? AND user_id = ?
                      RETURNING id'
@@ -651,6 +675,9 @@ try {
                     $mrp,
                     $stock,
                     $unit,
+                    $hsnCode,
+                    $hsnDescription !== '' ? $hsnDescription : null,
+                    $gstRate === null ? null : (float)$gstRate,
                     $featured ? 'true' : 'false',
                     (int)$existingProductId,
                     (int)$shopId,
@@ -661,8 +688,8 @@ try {
                     'INSERT INTO products (
                         shop_id, user_id, catalog_product_id, category_id, product_type_id, name, category,
                         product_type, description, price, purchase_price, compare_at_price,
-                        stock_quantity, unit, images, is_featured
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'[]\'::jsonb, ?)
+                        stock_quantity, unit, hsn_code, hsn_description, gst_rate, images, is_featured
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'[]\'::jsonb, ?)
                      RETURNING id'
                 );
                 $saveStatement->execute([
@@ -680,6 +707,9 @@ try {
                     $mrp,
                     $stock,
                     $unit,
+                    $hsnCode,
+                    $hsnDescription !== '' ? $hsnDescription : null,
+                    $gstRate === null ? null : (float)$gstRate,
                     $featured ? 'true' : 'false',
                 ]);
             }
@@ -724,6 +754,10 @@ try {
     $stock = filter_var($_POST['product_stock'] ?? null, FILTER_VALIDATE_INT);
     $unit = trim((string)($_POST['product_unit'] ?? 'pcs'));
     $description = trim((string)($_POST['product_description'] ?? ''));
+    $hsnCode = trim((string)($_POST['hsn_code'] ?? ''));
+    $hsnDescription = trim((string)($_POST['hsn_description'] ?? ''));
+    $gstRateInput = trim((string)($_POST['gst_rate'] ?? ''));
+    $gstRate = $gstRateInput === '' ? null : filter_var($gstRateInput, FILTER_VALIDATE_FLOAT);
     $imageUrls = $_POST['product_image_urls'] ?? (isset($_POST['product_image_url']) ? [$_POST['product_image_url']] : []);
     $productIdInput = trim((string)($_POST['product_id'] ?? ''));
     $productId = $productIdInput === '' ? null : filter_var($productIdInput, FILTER_VALIDATE_INT);
@@ -753,6 +787,18 @@ try {
     if ($featuredInput !== null && $isFeatured === null) {
         respond(422, ['success' => false, 'message' => 'Choose a valid featured product option.']);
     }
+    if (preg_match('/\A[0-9]{4}(?:[0-9]{2}){0,2}\z/', $hsnCode) !== 1
+        || strlen($hsnDescription) > 255
+        || ($gstRateInput !== '' && ($gstRate === false || $gstRate < 0 || $gstRate > 100))
+        || ($shopGstRegistrationType === 'regular' && $gstRate === null)) {
+        respond(422, [
+            'success' => false,
+            'message' => $shopGstRegistrationType === 'regular' && $gstRate === null
+                ? 'Enter the applicable GST rate for this GST-registered store.'
+                : 'Choose a valid 4, 6, or 8 digit HSN code and GST rate.',
+        ]);
+    }
+    $gstRate = $gstRate === null ? null : (float)$gstRate;
 
     $variantAttributes = [];
     if ($variantAttributesInput !== '') {
@@ -918,7 +964,8 @@ try {
         $updateProduct = $pdo->prepare(
             'UPDATE products SET
                 catalog_product_id = ?, product_type_id = ?, product_type = ?, description = ?, price = ?, packaging_charge_enabled = ?, packaging_charge = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?,
-                unit = ?, images = CAST(? AS JSONB), variant_attributes = CAST(? AS JSONB),
+                unit = ?, hsn_code = ?, hsn_description = ?, gst_rate = ?,
+                images = CAST(? AS JSONB), variant_attributes = CAST(? AS JSONB),
                 is_featured = COALESCE(CAST(? AS BOOLEAN), is_featured), updated_at = NOW()
              WHERE id = ? AND shop_id = ? AND user_id = ? AND is_active = TRUE'
         );
@@ -934,6 +981,9 @@ try {
             $variant['compare_at_price'],
             $variant['stock_quantity'],
             $variant['unit'],
+            $hsnCode,
+            $hsnDescription !== '' ? $hsnDescription : null,
+            $gstRate,
             $images,
             json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
             $isFeatured === null ? null : ($isFeatured ? 'true' : 'false'),
@@ -1096,6 +1146,7 @@ try {
                 'UPDATE products SET
                         category_id = ?, product_type_id = ?, name = ?, category = ?, product_type = ?, description = ?,
                     price = ?, packaging_charge_enabled = ?, packaging_charge = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?, unit = ?,
+                    hsn_code = ?, hsn_description = ?, gst_rate = ?,
                     images = CASE WHEN CAST(? AS JSONB) = \'[]\'::jsonb THEN images ELSE CAST(? AS JSONB) END,
                     variant_attributes = CAST(? AS JSONB),
                     is_featured = CAST(? AS BOOLEAN), is_active = TRUE, updated_at = NOW()
@@ -1116,6 +1167,9 @@ try {
                 $variant['compare_at_price'],
                 $variant['stock_quantity'],
                 $variant['unit'],
+                $hsnCode,
+                $hsnDescription !== '' ? $hsnDescription : null,
+                $gstRate,
                 $images,
                 $images,
                 json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
@@ -1129,10 +1183,10 @@ try {
                 'INSERT INTO products (
                     shop_id, user_id, catalog_product_id, category_id, product_type_id, name, category, product_type,
                     description, price, packaging_charge_enabled, packaging_charge,
-                    purchase_price, compare_at_price, stock_quantity, unit,
+                    purchase_price, compare_at_price, stock_quantity, unit, hsn_code, hsn_description, gst_rate,
                     images, variant_attributes, is_featured
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB),
-                           CAST(? AS JSONB), CAST(? AS BOOLEAN))
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                           CAST(? AS JSONB), CAST(? AS JSONB), CAST(? AS BOOLEAN))
                  RETURNING id'
             );
             $saveProduct->execute([
@@ -1152,6 +1206,9 @@ try {
                 $variant['compare_at_price'],
                 $variant['stock_quantity'],
                 $variant['unit'],
+                $hsnCode,
+                $hsnDescription !== '' ? $hsnDescription : null,
+                $gstRate,
                 $images,
                 json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
                 $isFeatured ? 'true' : 'false',

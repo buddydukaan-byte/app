@@ -9,6 +9,7 @@ require_once __DIR__ . '/ShopDeliverySettings.php';
 require_once __DIR__ . '/ShopOrderPolicy.php';
 require_once __DIR__ . '/ShopAvailability.php';
 require_once __DIR__ . '/ShopPushNotifications.php';
+require_once __DIR__ . '/CustomerInvoiceSchema.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
 
 final class CustomerOrderService
@@ -19,6 +20,7 @@ final class CustomerOrderService
     {
         $this->db = Database::getConnection();
         ShopDeliverySettings::ensureSchema($this->db);
+        CustomerInvoiceSchema::ensureSchema($this->db);
         // The native-prepared path leaves this multi-statement PostgreSQL transaction aborted.
         $this->db->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
     }
@@ -166,6 +168,7 @@ final class CustomerOrderService
                 'SELECT p.id, p.shop_id, p.catalog_product_id, p.product_type,
                         p.name, p.price, p.packaging_charge_enabled, p.packaging_charge,
                         p.purchase_price, p.unit, p.stock_quantity, p.is_active,
+                        p.hsn_code, p.hsn_description, p.gst_rate,
                         s.name AS shop_name, s.is_active AS shop_is_active,
                         s.is_online, s.latitude, s.longitude, s.delivery_mode,
                         s.delivery_fee, s.free_delivery_above, s.min_order_amount,
@@ -290,6 +293,11 @@ final class CustomerOrderService
                     'shop_name' => (string)$offer['shop_name'],
                     'product_type' => (string)($offer['product_type'] ?? ''),
                     'unit' => (string)$offer['unit'],
+                    'hsn_code' => $offer['hsn_code'] !== null ? (string)$offer['hsn_code'] : null,
+                    'hsn_description' => $offer['hsn_description'] !== null
+                        ? (string)$offer['hsn_description']
+                        : null,
+                    'gst_rate' => $offer['gst_rate'] !== null ? (float)$offer['gst_rate'] : null,
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
                     'packaging_charge' => $packagingCharge,
@@ -477,12 +485,13 @@ final class CustomerOrderService
                 "INSERT INTO customer_orders
                     (order_reference, checkout_token, customer_id, delivery_person_id,
                      delivery_address_id, delivery_address, destination_latitude,
-                     destination_longitude, subtotal, delivery_fee, store_delivery_fees,
+                     destination_longitude, delivery_state, delivery_recipient_name, delivery_phone,
+                     subtotal, delivery_fee, store_delivery_fees,
                      platform_fee, total,
                      handling_fee, selected_store_surcharge, driver_payout,
                      shopkeeper_delivery_contribution, platform_delivery_contribution,
                      route_distance_km, optimized_route)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB))
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB))
                  RETURNING id"
             );
             $insertOrder->execute([
@@ -494,6 +503,9 @@ final class CustomerOrderService
                 $deliveryAddress,
                 $address['latitude'],
                 $address['longitude'],
+                (string)$address['state'],
+                (string)($address['recipient_name'] ?? ''),
+                (string)($address['phone'] ?? ''),
                 $subtotal,
                 $deliveryFee,
                 $storeDeliveryFees,
@@ -513,8 +525,9 @@ final class CustomerOrderService
             $insertLine = $this->db->prepare(
                 'INSERT INTO customer_order_items
                     (order_id, product_id, shop_id, product_name, shop_name,
-                     product_type, unit, quantity, unit_price, packaging_charge, line_total, delivery_mode)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     product_type, unit, quantity, unit_price, packaging_charge, line_total, delivery_mode,
+                     hsn_code, hsn_description, gst_rate)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $decreaseStock = $this->db->prepare(
                 'UPDATE products
@@ -546,6 +559,9 @@ final class CustomerOrderService
                     $line['packaging_charge'],
                     $line['line_total'],
                     $line['delivery_mode'],
+                    $line['hsn_code'],
+                    $line['hsn_description'],
+                    $line['gst_rate'],
                 ]);
                 $insertLine->closeCursor();
             }

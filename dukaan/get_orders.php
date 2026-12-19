@@ -708,6 +708,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                     </div>
                     <a class="nav-menu-link" href="get_orders.php?shop_id=<?= (int)$shop['id'] ?>" aria-current="page">Get the Orders</a>
                     <a class="nav-menu-link" href="orders_history.php?shop_id=<?= (int)$shop['id'] ?>">Orders History</a>
+                    <a class="nav-menu-link" href="inventory.php?shop_id=<?= (int)$shop['id'] ?>">Inventory Management</a>
                     <a class="nav-menu-link" href="Dashboard.php?tab=dashboard">Dashboard</a>
                 </nav>
             </details>

@@ -11,11 +11,14 @@ require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopDeliverySettings.php';
 require_once __DIR__ . '/../src/ShopThemeSettings.php';
 require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
+require_once __DIR__ . '/../src/CustomerInvoiceSchema.php';
 require_once __DIR__ . '/../src/ProductCategoryConfig.php';
 $auth = new Auth();
-ShopDeliverySettings::ensureSchema($auth->getDbConnection());
-ShopThemeSettings::ensureSchema($auth->getDbConnection());
-ShopBusinessDocuments::ensureSchema($auth->getDbConnection());
+$dashboardPdo = $auth->getDbConnection();
+CustomerInvoiceSchema::ensureSellerProductSchema($dashboardPdo);
+ShopDeliverySettings::ensureSchema($dashboardPdo);
+ShopThemeSettings::ensureSchema($dashboardPdo);
+ShopBusinessDocuments::ensureSchema($dashboardPdo);
 
 // Handle store switching
 if (isset($_GET['switch_store']) && is_numeric($_GET['switch_store'])) {
@@ -95,6 +98,17 @@ $shopCity = $shopData['city'] ?? $_SESSION['shop_city'] ?? '';
 $shopState = $shopData['state'] ?? $_SESSION['shop_state'] ?? '';
 $shopPincode = $shopData['pincode'] ?? $_SESSION['shop_pincode'] ?? '';
 $shopGst = $shopData['gst_number'] ?? $_SESSION['shop_gst'] ?? '';
+$shopGstRegistrationType = 'unconfirmed';
+if ($shopData) {
+    $gstRegistrationStatement = $dashboardPdo->prepare(
+        'SELECT gst_registration_type FROM shops WHERE id = ? AND user_id = ?'
+    );
+    $gstRegistrationStatement->execute([(int)$shopData['id'], (int)$_SESSION['user_id']]);
+    $savedRegistrationType = $gstRegistrationStatement->fetchColumn();
+    if (is_string($savedRegistrationType)) {
+        $shopGstRegistrationType = $savedRegistrationType;
+    }
+}
 $shopLogoUrl = $shopData['logo_url'] ?? '';
 $shopTheme = ShopThemeSettings::getOrDefault(
     isset($shopData['store_theme']) ? (string)$shopData['store_theme'] : null
@@ -1078,6 +1092,16 @@ $googleMapsApiKeyJson = json_encode(
                                                     <div class="form-group">
                                                         <label for="gst_number">GST Number</label>
                                                         <input type="text" id="gst_number" name="gst_number" value="<?php echo htmlspecialchars($shopGst); ?>" placeholder="e.g. 19ABCDE1234F1Z5" style="text-transform: uppercase;">
+                                                    </div>
+                                                    <div class="form-group">
+                                                        <label for="gst_registration_type">GST Registration Type</label>
+                                                        <select id="gst_registration_type" name="gst_registration_type" style="width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font-size: 14px;">
+                                                            <option value="unconfirmed" <?php echo $shopGstRegistrationType === 'unconfirmed' ? 'selected' : ''; ?>>Not confirmed</option>
+                                                            <option value="regular" <?php echo $shopGstRegistrationType === 'regular' ? 'selected' : ''; ?>>Regular GST registered</option>
+                                                            <option value="composition" <?php echo $shopGstRegistrationType === 'composition' ? 'selected' : ''; ?>>Composition scheme</option>
+                                                            <option value="unregistered" <?php echo $shopGstRegistrationType === 'unregistered' ? 'selected' : ''; ?>>Not GST registered</option>
+                                                        </select>
+                                                        <small>Choose the correct status. Tax invoices require complete seller details and HSN/GST data for every ordered product; otherwise the customer receives a receipt.</small>
                                                     </div>
                                                     <div class="form-group">
                                                         <label for="shop_category">Store Category</label>
@@ -2143,6 +2167,37 @@ $googleMapsApiKeyJson = json_encode(
                                                                 <div class="product-variant-list" id="product-variant-list"></div>
                                                             </div>
                                                             <div class="form-group form-group-full">
+                                                                <label for="product_hsn_code">HSN code <span class="required">*</span></label>
+                                                                <div class="form-grid">
+                                                                    <div class="form-group">
+                                                                        <label for="hsn-search-mode">Find official HSN suggestions</label>
+                                                                        <select id="hsn-search-mode">
+                                                                            <option value="description">Search by goods description</option>
+                                                                            <option value="code">Search by HSN code</option>
+                                                                        </select>
+                                                                    </div>
+                                                                    <div class="form-group">
+                                                                        <label for="hsn-search-input">Search</label>
+                                                                        <div class="searchable-dropdown">
+                                                                            <input type="search" class="searchable-dropdown-search" id="hsn-search-input" maxlength="80" autocomplete="off" placeholder="Enter at least 3 characters">
+                                                                            <div class="searchable-dropdown-menu" id="hsn-suggestions" role="listbox" aria-label="Official HSN suggestions" hidden>
+                                                                                <div class="searchable-dropdown-options"></div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <input type="text" id="product_hsn_code" name="hsn_code" required inputmode="numeric" pattern="([0-9]{4}|[0-9]{6}|[0-9]{8})" maxlength="8" placeholder="Select a suggestion or enter 4, 6, or 8 digits">
+                                                                <input type="hidden" id="product_hsn_description" name="hsn_description">
+                                                                <p class="form-hint" id="hsn-selection-status" role="status">No HSN code selected.</p>
+                                                                <small>Suggestions come from the GST Portal. Confirm the classification for your product with your tax adviser.</small>
+                                                                <a href="https://services.gst.gov.in/services/searchhsnsac" target="_blank" rel="noopener noreferrer">Open the GST Portal HSN search</a>
+                                                            </div>
+                                                            <div class="form-group form-group-full">
+                                                                <label for="product_gst_rate">GST rate (%)</label>
+                                                                <input type="number" id="product_gst_rate" name="gst_rate" min="0" max="100" step="0.01" placeholder="For example, enter the rate confirmed for this product">
+                                                                <small>Listed prices include GST. For regular GST-registered stores, enter the applicable rate so the invoice can show the tax split.</small>
+                                                            </div>
+                                                            <div class="form-group form-group-full">
                                                                 <label for="is_featured" class="featured-product-toggle">
                                                                     <input type="checkbox" id="is_featured" name="is_featured" value="1" required>
                                                                     <span>Featured product <span class="required">*</span></span>
@@ -2183,6 +2238,7 @@ $googleMapsApiKeyJson = json_encode(
                                             </div>
                                         `;
                                         document.body.appendChild(modal);
+                                        initializeProductHsnLookup(modal, product);
                                         populateProductCategories();
                                         populateProductTypes();
                                         updateCatalogOptions();
@@ -2232,6 +2288,123 @@ $googleMapsApiKeyJson = json_encode(
                                             renderProductVariantRows('');
                                             loadProductOptions(modal);
                                         }
+                                    }
+
+                                    function initializeProductHsnLookup(modal, product) {
+                                        const searchInput = modal.querySelector('#hsn-search-input');
+                                        const searchMode = modal.querySelector('#hsn-search-mode');
+                                        const suggestions = modal.querySelector('#hsn-suggestions');
+                                        const options = suggestions.querySelector('.searchable-dropdown-options');
+                                        const codeInput = modal.querySelector('#product_hsn_code');
+                                        const descriptionInput = modal.querySelector('#product_hsn_description');
+                                        const rateInput = modal.querySelector('#product_gst_rate');
+                                        const status = modal.querySelector('#hsn-selection-status');
+                                        const registrationType = document.getElementById('gst_registration_type');
+                                        let requestController = null;
+                                        let debounceTimer = null;
+
+                                        codeInput.value = product ? String(product.hsn_code || '') : '';
+                                        descriptionInput.value = product ? String(product.hsn_description || '') : '';
+                                        rateInput.value = product && product.gst_rate !== null && product.gst_rate !== undefined
+                                            ? String(product.gst_rate)
+                                            : '';
+                                        rateInput.required = Boolean(registrationType && registrationType.value === 'regular');
+                                        codeInput.dataset.selectedHsn = codeInput.value;
+                                        status.textContent = codeInput.value
+                                            ? 'Saved HSN ' + codeInput.value + (descriptionInput.value ? ' - ' + descriptionInput.value : '')
+                                            : 'No HSN code selected.';
+
+                                        function closeSuggestions() {
+                                            suggestions.hidden = true;
+                                            options.replaceChildren();
+                                        }
+
+                                        function showMessage(message) {
+                                            options.replaceChildren();
+                                            const item = document.createElement('div');
+                                            item.className = 'searchable-dropdown-empty';
+                                            item.textContent = message;
+                                            options.appendChild(item);
+                                            suggestions.hidden = false;
+                                        }
+
+                                        function renderSuggestions(items) {
+                                            options.replaceChildren();
+                                            if (!items.length) {
+                                                showMessage('No official matches found. Try another term or enter the code manually.');
+                                                return;
+                                            }
+
+                                            items.forEach(item => {
+                                                const button = document.createElement('button');
+                                                button.type = 'button';
+                                                button.className = 'searchable-dropdown-option';
+                                                button.setAttribute('role', 'option');
+                                                button.textContent = item.code + ' - ' + item.description;
+                                                button.addEventListener('click', () => {
+                                                    codeInput.value = item.code;
+                                                    codeInput.dataset.selectedHsn = item.code;
+                                                    descriptionInput.value = item.description;
+                                                    status.textContent = 'Selected HSN ' + item.code + ' - ' + item.description;
+                                                    searchInput.value = '';
+                                                    closeSuggestions();
+                                                });
+                                                options.appendChild(button);
+                                            });
+                                            suggestions.hidden = false;
+                                        }
+
+                                        async function searchHsn() {
+                                            const query = searchInput.value.trim();
+                                            if (query.length < 3) {
+                                                if (requestController) requestController.abort();
+                                                closeSuggestions();
+                                                return;
+                                            }
+
+                                            if (requestController) requestController.abort();
+                                            requestController = new AbortController();
+                                            const params = new URLSearchParams({
+                                                q: query,
+                                                search_by: searchMode.value
+                                            });
+
+                                            try {
+                                                const response = await fetch('api/hsn-suggestions.php?' + params.toString(), {
+                                                    headers: { 'Accept': 'application/json' },
+                                                    signal: requestController.signal
+                                                });
+                                                const result = await response.json();
+                                                if (!response.ok || !result.success) {
+                                                    throw new Error(result.message || 'Unable to load HSN suggestions.');
+                                                }
+                                                if (modal.isConnected && searchInput.value.trim() === query) {
+                                                    renderSuggestions(Array.isArray(result.suggestions) ? result.suggestions : []);
+                                                }
+                                            } catch (error) {
+                                                if (error.name === 'AbortError') return;
+                                                if (modal.isConnected) showMessage(error.message || 'Unable to load HSN suggestions. Try again.');
+                                            }
+                                        }
+
+                                        searchInput.addEventListener('input', () => {
+                                            clearTimeout(debounceTimer);
+                                            debounceTimer = setTimeout(searchHsn, 300);
+                                        });
+                                        searchMode.addEventListener('change', () => {
+                                            clearTimeout(debounceTimer);
+                                            searchHsn();
+                                        });
+                                        searchInput.addEventListener('keydown', event => {
+                                            if (event.key === 'Escape') closeSuggestions();
+                                        });
+                                        codeInput.addEventListener('input', () => {
+                                            if (codeInput.value.trim() !== codeInput.dataset.selectedHsn) {
+                                                descriptionInput.value = '';
+                                                codeInput.dataset.selectedHsn = '';
+                                                status.textContent = 'Manually entered HSN code; no official description is selected.';
+                                            }
+                                        });
                                     }
 
                                     async function loadProductOptions(modal) {

@@ -2,6 +2,7 @@
 session_start();
 
 require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/CustomerInvoiceService.php';
 
 if (empty($_SESSION['customer_id'])) {
     header('Location: /cust/sign_in.php');
@@ -61,6 +62,7 @@ function customerOrderSummaryStatus(string $status): string
 $orderId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
 $order = null;
 $items = [];
+$hasInvoices = false;
 $pageError = '';
 $customerId = (int)$_SESSION['customer_id'];
 
@@ -69,11 +71,12 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
 } else {
     try {
         $pdo = Database::getConnection();
+        CustomerInvoiceSchema::ensureSchema($pdo);
         $orderStatement = $pdo->prepare(
             'SELECT orders.id, orders.order_reference, orders.subtotal, orders.delivery_fee,
                     orders.platform_fee, orders.total, orders.currency, orders.status,
                     orders.payment_status, orders.created_at,
-                    tracking.id AS tracking_id, tracking.status AS tracking_status
+                    tracking.status AS tracking_status
              FROM customer_orders AS orders
              LEFT JOIN delivery_tracking_sessions AS tracking
                ON tracking.order_reference = orders.order_reference
@@ -88,9 +91,10 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
             http_response_code(404);
         } else {
             $itemStatement = $pdo->prepare(
-                'SELECT order_item.product_name, order_item.shop_name,
+                'SELECT order_item.shop_id, order_item.product_name, order_item.shop_name,
                         order_item.product_type, order_item.unit, order_item.quantity,
                         order_item.unit_price, order_item.packaging_charge, order_item.line_total,
+                        order_item.hsn_code, order_item.hsn_description, order_item.gst_rate,
                         product.images AS product_images
                  FROM customer_order_items AS order_item
                  LEFT JOIN products AS product
@@ -100,6 +104,19 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
             );
             $itemStatement->execute([(int)$order['id']]);
             $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
+
+            if ($order['tracking_status'] === 'delivered' || $order['status'] === 'delivered') {
+                CustomerInvoiceService::issueForDeliveredOrder($pdo, (int)$order['id']);
+                $invoiceStatement = $pdo->prepare(
+                    'SELECT id
+                     FROM customer_store_invoices
+                     WHERE order_id = ?
+                     LIMIT 1'
+                );
+                $invoiceStatement->execute([(int)$order['id']]);
+                $hasInvoices = $invoiceStatement->fetchColumn() !== false;
+                $invoiceStatement->closeCursor();
+            }
         }
     } catch (Throwable $exception) {
         error_log('Customer order summary could not be loaded: ' . $exception->getMessage());
@@ -168,10 +185,10 @@ $packagingChargesTotal = array_sum(array_map(
         .totals { display: grid; gap: 10px; padding: 20px 22px; }
         .total-row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); font-size: .9rem; }
         .grand-total { display: flex; justify-content: space-between; gap: 16px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 1.1rem; font-weight: 850; }
-        .summary-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
         .button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 15px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font-size: .9rem; font-weight: 700; }
         .button-primary { border-color: var(--green); background: var(--green); color: #fff; }
         .button-primary:hover { background: var(--green-dark); text-decoration: none; }
+        .invoice-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
         .notice { padding: 22px; color: var(--muted); line-height: 1.5; }
         @media (max-width: 600px) {
             .header-inner { padding: 10px 16px; }
@@ -217,7 +234,13 @@ $packagingChargesTotal = array_sum(array_map(
             <?php
             $orderReference = (string)$order['order_reference'];
             $status = (string)($order['tracking_status'] ?: $order['status']);
-            $orderTimestamp = strtotime((string)$order['created_at']);
+            $orderDateTime = new DateTimeImmutable((string)$order['created_at'], new DateTimeZone('UTC'));
+            $orderTimestampUtc = $orderDateTime
+                ->setTimezone(new DateTimeZone('UTC'))
+                ->format('Y-m-d\TH:i:s\Z');
+            $orderTimestampIndia = $orderDateTime
+                ->setTimezone(new DateTimeZone('Asia/Kolkata'))
+                ->format('M j, Y · g:i A') . ' IST';
             ?>
             <div class="page-heading">
                 <div>
@@ -230,9 +253,10 @@ $packagingChargesTotal = array_sum(array_map(
             </div>
             <section class="summary-card" aria-label="Order summary details">
                 <div class="summary-meta">
-                    <?php if ($orderTimestamp !== false): ?>
-                        <span>Placed <?= customerOrderSummaryEscape(date('M j, Y · g:i A', $orderTimestamp)) ?></span>
-                    <?php endif; ?>
+                    <span>Placed <time
+                        datetime="<?= customerOrderSummaryEscape($orderTimestampUtc) ?>"
+                        data-order-local-time
+                    ><?= customerOrderSummaryEscape($orderTimestampIndia) ?></time></span>
                     <span>Payment: <?= customerOrderSummaryEscape(ucfirst(str_replace('_', ' ', (string)$order['payment_status']))) ?></span>
                 </div>
                 <div class="product-list">
@@ -304,14 +328,34 @@ $packagingChargesTotal = array_sum(array_map(
                     </div>
                 </div>
             </section>
-            <?php if ($order['tracking_id'] !== null): ?>
-                <div class="summary-actions">
-                    <a class="button button-primary" href="/Maps/customer.php?id=<?= (int)$order['tracking_id'] ?>">Track delivery</a>
-                </div>
+            <?php if ($hasInvoices): ?>
+                <section class="invoice-list" aria-label="Invoices and receipts">
+                    <a
+                        class="button button-primary"
+                        href="/cust/download_invoice.php?order_id=<?= (int)$order['id'] ?>"
+                        aria-label="Download consolidated invoice PDF"
+                    >Download Invoice</a>
+                </section>
             <?php endif; ?>
         <?php endif; ?>
     </main>
     <script>
+        if (window.Intl && Intl.DateTimeFormat) {
+            document.querySelectorAll('[data-order-local-time]').forEach(time => {
+                const orderDate = new Date(time.dateTime);
+                if (!Number.isNaN(orderDate.getTime())) {
+                    time.textContent = new Intl.DateTimeFormat(undefined, {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                        timeZoneName: 'short'
+                    }).format(orderDate);
+                }
+            });
+        }
+
         function orderSummaryDriveImageCandidates(source) {
             try {
                 const url = new URL(source, window.location.origin);
@@ -353,6 +397,7 @@ $packagingChargesTotal = array_sum(array_map(
             image.dataset.driveAttempt = String(attempt + 1);
             image.src = candidates[attempt];
         }
+
     </script>
 </body>
 </html>

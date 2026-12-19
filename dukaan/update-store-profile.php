@@ -39,8 +39,10 @@ if (empty($_SESSION['user_id'])) {
 require_once __DIR__ . '/../src/Auth.php';
 require_once __DIR__ . '/../src/ShopThemeSettings.php';
 require_once __DIR__ . '/../src/ShopBusinessDocuments.php';
+require_once __DIR__ . '/../src/CustomerInvoiceSchema.php';
 $auth = new Auth();
 $pdo = $auth->getDbConnection();
+CustomerInvoiceSchema::ensureSellerProductSchema($pdo);
 ShopBusinessDocuments::ensureSchema($pdo);
 
 // Get form data
@@ -53,7 +55,8 @@ $address = $_POST['shop_address'] ?? '';
 $city = $_POST['city'] ?? '';
 $state = $_POST['state'] ?? '';
 $pincode = $_POST['pincode'] ?? '';
-$gstNumber = $_POST['gst_number'] ?? '';
+$gstNumber = strtoupper(trim((string)($_POST['gst_number'] ?? '')));
+$gstRegistrationType = trim((string)($_POST['gst_registration_type'] ?? 'unconfirmed'));
 $storeTheme = trim((string)($_POST['store_theme'] ?? ''));
 $shopCategory = $_POST['shop_category'] ?? '';
 $establishedYear = $_POST['established_year'] ?? '';
@@ -102,6 +105,14 @@ $newLogoUrl = null;
 try {
     if (!ShopThemeSettings::isValid($storeTheme)) {
         throw new InvalidArgumentException('Choose a valid store page color theme.');
+    }
+    if (!in_array($gstRegistrationType, ['regular', 'composition', 'unregistered', 'unconfirmed'], true)) {
+        throw new InvalidArgumentException('Choose a valid GST registration type.');
+    }
+    if ($gstRegistrationType !== 'unconfirmed'
+        && $gstRegistrationType !== 'unregistered'
+        && preg_match('/\A[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\z/', $gstNumber) !== 1) {
+        throw new InvalidArgumentException('Enter a valid GSTIN for this GST registration type.');
     }
 
     $shopIdInput = trim((string)($_POST['shop_id'] ?? ''));
@@ -214,6 +225,7 @@ try {
         'phone' => $phone,
         'email' => $email,
         'gst_number' => $gstNumber,
+        'gst_registration_type' => $gstRegistrationType,
         'store_theme' => $storeTheme,
         'opening_time' => $openTime,
         'closing_time' => $closeTime,
