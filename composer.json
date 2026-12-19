@@ -6,6 +6,7 @@
         "ext-pdo_pgsql": "*",
         "phpmailer/phpmailer": "^7.2",
         "guzzlehttp/guzzle": "^7.8",
-        "minishlink/web-push": "^9.0"
+        "minishlink/web-push": "^9.0",
+        "dompdf/dompdf": "~3.1.6"
     }
 }

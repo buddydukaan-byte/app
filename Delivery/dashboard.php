@@ -289,10 +289,10 @@ deliveryPortalStart('Dashboard', $auth, $person);
                         throw new Error(result.error || 'The delivery request could not be accepted.');
                     }
                     status.textContent = 'Delivery accepted. Customer tracking is updating.';
-                    button.hidden = true;
-                    window.setTimeout(function () {
-                        window.location.reload();
-                    }, 700);
+                    window.location.assign(
+                        '/Delivery/tracking.php?tracking_id='
+                        + encodeURIComponent(button.dataset.acceptDelivery)
+                    );
                 } catch (error) {
                     status.textContent = error.message || 'The delivery request could not be accepted.';
                     button.disabled = false;

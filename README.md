@@ -31,15 +31,16 @@ Apply the SQL files to the same PostgreSQL database in dependency order after th
 1. `database/admin_portal.sql`
 2. `database/delivery_tracking.sql`
 3. `database/customer_orders.sql`
-4. `database/store_selection_criteria.sql`
-5. `database/order_optimization.sql`
-6. `database/delivery_optimization.sql`
-7. `database/shop_order_acceptance.sql`
-8. `database/shop_order_policy.sql`
-9. `database/shopkeeper_store_presence.sql`
-10. `database/shop_push_subscriptions.sql`
+4. `database/customer_invoices.sql`
+5. `database/store_selection_criteria.sql`
+6. `database/order_optimization.sql`
+7. `database/delivery_optimization.sql`
+8. `database/shop_order_acceptance.sql`
+9. `database/shop_order_policy.sql`
+10. `database/shopkeeper_store_presence.sql`
+11. `database/shop_push_subscriptions.sql`
 
-The delivery migrations add checkout fee and payout snapshots, per-shop delivery-fee and contribution records, and editable delivery-policy defaults. The shop order acceptance migration adds per-store acceptance state. The shop order policy migration adds global acceptance/preparation deadlines and per-order deadline snapshots; defaults are 5 minutes to accept and 30 minutes to prepare. Orders that miss a deadline remain flagged for Admin follow-up until that specific follow-up is marked reviewed. Shopkeepers can open **Get the Orders** from their dashboard, accept an order by its configured deadline, and mark it ready for delivery by its preparation deadline. New orders inherit the current acceptance deadline, and accepting an order starts its preparation timer. The inbox checks for new orders every 10 seconds, shows a notification count, and loops the order ringtone while any order remains pending. The in-page MP3 is subject to browser autoplay restrictions; use Web Push alerts for reliable background notifications.
+The customer invoice migration adds HSN/GST snapshots, GST registration status, and seller-wise invoice numbering and document records. Shopkeepers can select HSN suggestions from the GST Portal while editing products, and the product Excel template includes HSN and GST fields. Delivered orders show one invoice download button on the customer order summary; the PDF contains a separate seller document for each store. Tax invoices show intra-state CGST and SGST breakdowns. The delivery migrations add checkout fee and payout snapshots, per-shop delivery-fee and contribution records, and editable delivery-policy defaults. The shop order acceptance migration adds per-store acceptance state. The shop order policy migration adds global acceptance/preparation deadlines and per-order deadline snapshots; defaults are 5 minutes to accept and 30 minutes to prepare. Orders that miss a deadline remain flagged for Admin follow-up until that specific follow-up is marked reviewed. Shopkeepers can open **Get the Orders** from their dashboard, accept an order by its configured deadline, and mark it ready for delivery by its preparation deadline. New orders inherit the current acceptance deadline, and accepting an order starts its preparation timer. The inbox checks for new orders every 10 seconds, shows a notification count, and loops the order ringtone while any order remains pending. The in-page MP3 is subject to browser autoplay restrictions; use Web Push alerts for reliable background notifications.
 
 Shopkeepers can enable Web Push alerts once from **Get the Orders** or **Orders History**. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in the deployment environment, then generate a keypair with:
 

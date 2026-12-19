@@ -48,7 +48,9 @@ $templateRows = ProductExcel::readRows($path);
 if (count($templateRows) !== 1
     || $templateRows[0]['category'] !== 'Groceries'
     || $templateRows[0]['product_name'] !== 'Rice'
-    || $templateRows[0]['product_type'] !== 'Basmati 1kg') {
+    || $templateRows[0]['product_type'] !== 'Basmati 1kg'
+    || !array_key_exists('hsn_code', $templateRows[0])
+    || !array_key_exists('gst_rate', $templateRows[0])) {
     throw new RuntimeException('The generated workbook example row is incomplete.');
 }
 
@@ -66,6 +68,9 @@ $worksheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
    <c r="H1" t="inlineStr"><is><t>unit</t></is></c>
    <c r="I1" t="inlineStr"><is><t>description</t></is></c>
    <c r="J1" t="inlineStr"><is><t>featured</t></is></c>
+   <c r="K1" t="inlineStr"><is><t>hsn_code</t></is></c>
+   <c r="L1" t="inlineStr"><is><t>hsn_description</t></is></c>
+   <c r="M1" t="inlineStr"><is><t>gst_rate</t></is></c>
   </row>
   <row r="2">
    <c r="A2" t="inlineStr"><is><t>Groceries</t></is></c>
@@ -78,6 +83,9 @@ $worksheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
    <c r="H2" t="inlineStr"><is><t>kg</t></is></c>
    <c r="I2" t="inlineStr"><is><t>Premium rice</t></is></c>
    <c r="J2" t="inlineStr"><is><t>true</t></is></c>
+   <c r="K2" t="inlineStr"><is><t>10063010</t></is></c>
+   <c r="L2" t="inlineStr"><is><t>Rice</t></is></c>
+   <c r="M2"><v>5</v></c>
   </row>
  </sheetData>
 </worksheet>';
@@ -85,7 +93,10 @@ $zip->addFromString('xl/worksheets/sheet1.xml', $worksheetXml);
 $zip->close();
 
 $rows = ProductExcel::readRows($path);
-if (count($rows) !== 1 || $rows[0]['product_name'] !== 'Rice') {
+if (count($rows) !== 1 || $rows[0]['product_name'] !== 'Rice'
+    || $rows[0]['hsn_code'] !== '10063010'
+    || $rows[0]['hsn_description'] !== 'Rice'
+    || $rows[0]['gst_rate'] !== '5') {
     throw new RuntimeException('The workbook parser did not read the product row.');
 }
 $example = $rows[0];
@@ -100,6 +111,13 @@ foreach ($stockValues as $stockValue) {
     if (!is_finite($number) || $number < 0 || floor($number) !== $number) {
         throw new RuntimeException('A valid whole-number stock value was rejected.');
     }
+}
+$productsApi = file_get_contents(__DIR__ . '/../dukaan/api/products.php');
+if ($productsApi === false
+    || !str_contains($productsApi, "importExcelValue(\$row, 'hsn_code')")
+    || !str_contains($productsApi, "importExcelValue(\$row, 'gst_rate')")
+    || !str_contains($productsApi, 'hsn_code = ?, hsn_description = ?, gst_rate = ?')) {
+    throw new RuntimeException('Excel product imports do not persist HSN and GST details.');
 }
 unlink($path);
 echo "ProductExcel smoke test passed.\n";

@@ -49,10 +49,47 @@ foreach ([
     'LEFT JOIN products AS product',
     'class="product-row"',
     'retryOrderSummaryImage(this)',
-    'Track delivery',
+    "if (\$order['tracking_status'] === 'delivered' || \$order['status'] === 'delivered')",
+    'CustomerInvoiceService::issueForDeliveredOrder',
+    'customer_store_invoices',
+    'href="/cust/download_invoice.php?order_id=',
+    'aria-label="Download consolidated invoice PDF"',
+    '>Download Invoice</a>',
+    'data-order-local-time',
+    "new DateTimeZone('Asia/Kolkata')",
+    'new Intl.DateTimeFormat(undefined',
+    "timeZoneName: 'short'",
 ] as $requiredFragment) {
     if (!str_contains($summaryPage, $requiredFragment)) {
         throw new RuntimeException('Customer order summary fragment is missing: ' . $requiredFragment);
+    }
+}
+if (substr_count($summaryPage, '>Download Invoice</a>') !== 1) {
+    throw new RuntimeException('The order summary must show a single consolidated invoice download.');
+}
+if (str_contains($summaryPage, 'Print / Save PDF')
+    || str_contains($summaryPage, 'Taxable value')
+    || str_contains($summaryPage, 'invoice-table')
+    || str_contains($summaryPage, 'Track delivery')
+    || str_contains($summaryPage, 'tracking_id')) {
+    throw new RuntimeException('Invoice tax and line details must only appear in the downloaded document.');
+}
+
+$downloadPage = file_get_contents(__DIR__ . '/../cust/download_invoice.php');
+if ($downloadPage === false) {
+    throw new RuntimeException('Customer invoice download endpoint could not be read.');
+}
+foreach ([
+    'orders.id = ?',
+    'orders.customer_id = ?',
+    "orders.status = 'delivered'",
+    "tracking.status = 'delivered'",
+    'ORDER BY shop_id',
+    'CustomerInvoicePdfRenderer::render',
+    'Content-Type: application/pdf',
+] as $requiredFragment) {
+    if (!str_contains($downloadPage, $requiredFragment)) {
+        throw new RuntimeException('Customer invoice download fragment is missing: ' . $requiredFragment);
     }
 }
 

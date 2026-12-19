@@ -46,6 +46,9 @@
     let routePolyline;
     let currentTracking = null;
     let assignments = Array.isArray(data.assignments) ? data.assignments : [];
+    let selectedAssignmentId = data.selected_tracking_id
+        ? String(data.selected_tracking_id)
+        : '';
     let trafficVisible = true;
     let locationWatchId = null;
     let lastLocationSentAt = 0;
@@ -847,7 +850,9 @@
     function populateAssignments(nextAssignments) {
         assignments = Array.isArray(nextAssignments) ? nextAssignments : [];
         if (!assignmentsSelect) return;
-        const selectedId = currentTracking ? String(currentTracking.id) : assignmentsSelect.value;
+        const selectedId = currentTracking
+            ? String(currentTracking.id)
+            : (selectedAssignmentId || assignmentsSelect.value);
         assignmentsSelect.replaceChildren();
         assignments.forEach((tracking) => {
             const option = document.createElement('option');
@@ -857,11 +862,13 @@
         });
 
         if (assignments.length === 0) {
+            selectedAssignmentId = '';
             updateTrip(null, false);
             return;
         }
         const selected = assignments.find((tracking) => String(tracking.id) === selectedId) || assignments[0];
         assignmentsSelect.value = String(selected.id);
+        selectedAssignmentId = String(selected.id);
         updateTrip(selected, false);
     }
 
@@ -983,6 +990,7 @@
         assignmentsSelect?.addEventListener('change', () => {
             const selected = assignments.find((tracking) => String(tracking.id) === assignmentsSelect.value);
             if (selected) {
+                selectedAssignmentId = String(selected.id);
                 lastLocationSentAt = 0;
                 updateTrip(selected, true);
             }
