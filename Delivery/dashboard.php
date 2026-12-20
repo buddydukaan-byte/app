@@ -269,7 +269,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
                 status.textContent = '';
 
                 try {
-                    const response = await fetch('/Delivery/tracking-api.php', {
+                    const response = await fetch('tracking-api.php', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -290,7 +290,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
                     }
                     status.textContent = 'Delivery accepted. Customer tracking is updating.';
                     window.location.assign(
-                        '/Delivery/tracking.php?tracking_id='
+                        'tracking.php?tracking_id='
                         + encodeURIComponent(button.dataset.acceptDelivery)
                     );
                 } catch (error) {
