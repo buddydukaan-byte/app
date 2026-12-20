@@ -4,15 +4,6 @@ require_once __DIR__ . '/_layout.php';
 require_once __DIR__ . '/../Maps/TrackingService.php';
 require_once __DIR__ . '/../Maps/_common.php';
 
-$deliveryPortalPath = str_replace(
-    '\\',
-    '/',
-    dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/Delivery/dashboard.php'))
-);
-if ($deliveryPortalPath === '.' || $deliveryPortalPath === '/') {
-    $deliveryPortalPath = '';
-}
-
 DeliveryAuth::startSession();
 $auth = new DeliveryAuth();
 $person = $auth->currentUser();
@@ -266,7 +257,8 @@ deliveryPortalStart('Dashboard', $auth, $person);
 <script>
     (function () {
         const csrf = <?= json_encode($trackingCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-        const deliveryPortalPath = <?= json_encode($deliveryPortalPath, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const deliveryPortalUrl = new URL('.', window.location.href);
+        const trackingApiUrl = new URL('tracking-api.php', deliveryPortalUrl);
         const acceptButtons = document.querySelectorAll('[data-accept-delivery]');
 
         acceptButtons.forEach(function (button) {
@@ -279,7 +271,7 @@ deliveryPortalStart('Dashboard', $auth, $person);
                 status.textContent = '';
 
                 try {
-                    const response = await fetch(deliveryPortalPath + '/tracking-api.php', {
+                    const response = await fetch(trackingApiUrl.href, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -299,10 +291,9 @@ deliveryPortalStart('Dashboard', $auth, $person);
                         throw new Error(result.error || 'The delivery request could not be accepted.');
                     }
                     status.textContent = 'Delivery accepted. Customer tracking is updating.';
-                    window.location.assign(
-                        deliveryPortalPath + '/tracking.php?tracking_id='
-                        + encodeURIComponent(button.dataset.acceptDelivery)
-                    );
+                    const trackingUrl = new URL('tracking.php', deliveryPortalUrl);
+                    trackingUrl.searchParams.set('tracking_id', button.dataset.acceptDelivery);
+                    window.location.assign(trackingUrl.href);
                 } catch (error) {
                     status.textContent = error.message || 'The delivery request could not be accepted.';
                     button.disabled = false;
