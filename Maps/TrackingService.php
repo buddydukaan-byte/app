@@ -486,8 +486,14 @@ final class TrackingService
             );
             $find->execute([$trackingId, $deliveryPersonId]);
             $currentStatus = $find->fetchColumn();
-            if ($currentStatus === false
-                || ($allowedTransitions[$currentStatus] ?? null) !== $nextStatus) {
+            if ($currentStatus === false) {
+                throw new InvalidArgumentException('That delivery status transition is not available.');
+            }
+            if ($currentStatus === $nextStatus) {
+                $this->db->commit();
+                return;
+            }
+            if (($allowedTransitions[$currentStatus] ?? null) !== $nextStatus) {
                 throw new InvalidArgumentException('That delivery status transition is not available.');
             }
 

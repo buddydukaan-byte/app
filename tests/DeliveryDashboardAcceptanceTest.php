@@ -37,6 +37,7 @@ if (!str_contains($trackingPage, "'selected_tracking_id' => \$selectedTrackingId
 
 foreach ([
     "'pending_partner_acceptance' => 'assigned'",
+    'if ($currentStatus === $nextStatus)',
     "accepted_at = CASE WHEN ? = \\'assigned\\' THEN NOW()",
     'CustomerPushNotifications::sendTrackingUpdate',
 ] as $fragment) {
