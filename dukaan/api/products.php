@@ -22,6 +22,7 @@ function fetchShopProduct(PDO $pdo, int $productId, int $shopId, int $userId): ?
                 p.purchase_price, p.compare_at_price,
                 p.stock_quantity, p.unit, p.description, p.images,
                 p.hsn_code, p.hsn_description, p.gst_rate,
+                p.return_replacement_policy, p.return_replacement_window_days,
                 p.is_featured, p.is_active
          FROM products p
          LEFT JOIN product_types pt ON pt.id = p.product_type_id
@@ -419,6 +420,7 @@ try {
                     p.purchase_price, p.compare_at_price,
                     p.stock_quantity, p.unit, p.description, p.images,
                     p.hsn_code, p.hsn_description, p.gst_rate,
+                    p.return_replacement_policy, p.return_replacement_window_days,
                     p.is_featured, p.is_active
              FROM products p
              LEFT JOIN product_types pt ON pt.id = p.product_type_id
@@ -765,6 +767,44 @@ try {
     $isFeatured = $featuredInput === null
         ? null
         : filter_var($featuredInput, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    $returnOptions = $_POST['return_replacement_options'] ?? null;
+    if ($returnOptions !== null) {
+        if (!is_array($returnOptions)) {
+            respond(422, ['success' => false, 'message' => 'Choose valid return or replacement options.']);
+        }
+        foreach ($returnOptions as $returnOption) {
+            if (!is_string($returnOption) || !in_array($returnOption, ['return', 'replacement'], true)) {
+                respond(422, ['success' => false, 'message' => 'Choose valid return or replacement options.']);
+            }
+        }
+        $returnOptions = array_values(array_unique($returnOptions));
+        if (count($returnOptions) > 2) {
+            respond(422, ['success' => false, 'message' => 'Choose valid return or replacement options.']);
+        }
+        sort($returnOptions);
+        $returnPolicy = count($returnOptions) === 2
+            ? 'both'
+            : ($returnOptions[0] ?? 'none');
+    } else {
+        $returnPolicyInput = $_POST['return_replacement_policy'] ?? 'none';
+        if (!is_string($returnPolicyInput)) {
+            respond(422, ['success' => false, 'message' => 'Choose a valid return or replacement policy.']);
+        }
+        $returnPolicy = $returnPolicyInput;
+    }
+    $returnWindowInput = trim((string)($_POST['return_replacement_window_days'] ?? ''));
+    $returnWindowDays = $returnWindowInput === ''
+        ? null
+        : filter_var($returnWindowInput, FILTER_VALIDATE_INT);
+
+    if (!in_array($returnPolicy, ['return', 'replacement', 'both', 'none'], true)) {
+        respond(422, ['success' => false, 'message' => 'Choose a valid return or replacement policy.']);
+    }
+    if ($returnPolicy === 'none') {
+        $returnWindowDays = null;
+    } elseif ($returnWindowDays === false || $returnWindowDays < 1 || $returnWindowDays > 2147483647) {
+        respond(422, ['success' => false, 'message' => 'Enter a positive number of days for the return or replacement window.']);
+    }
 
     if ($productTypeId === null && $newProductTypeName === '' && is_string($variantsInput)) {
         try {
@@ -966,7 +1006,8 @@ try {
                 catalog_product_id = ?, product_type_id = ?, product_type = ?, description = ?, price = ?, packaging_charge_enabled = ?, packaging_charge = ?, purchase_price = ?, compare_at_price = ?, stock_quantity = ?,
                 unit = ?, hsn_code = ?, hsn_description = ?, gst_rate = ?,
                 images = CAST(? AS JSONB), variant_attributes = CAST(? AS JSONB),
-                is_featured = COALESCE(CAST(? AS BOOLEAN), is_featured), updated_at = NOW()
+                is_featured = COALESCE(CAST(? AS BOOLEAN), is_featured),
+                return_replacement_policy = ?, return_replacement_window_days = ?, updated_at = NOW()
              WHERE id = ? AND shop_id = ? AND user_id = ? AND is_active = TRUE'
         );
         $updateProduct->execute([
@@ -987,6 +1028,8 @@ try {
             $images,
             json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
             $isFeatured === null ? null : ($isFeatured ? 'true' : 'false'),
+            $returnPolicy,
+            $returnWindowDays,
             $productId,
             (int)$shopId,
             $userId,
@@ -1149,7 +1192,9 @@ try {
                     hsn_code = ?, hsn_description = ?, gst_rate = ?,
                     images = CASE WHEN CAST(? AS JSONB) = \'[]\'::jsonb THEN images ELSE CAST(? AS JSONB) END,
                     variant_attributes = CAST(? AS JSONB),
-                    is_featured = CAST(? AS BOOLEAN), is_active = TRUE, updated_at = NOW()
+                    is_featured = CAST(? AS BOOLEAN),
+                    return_replacement_policy = ?, return_replacement_window_days = ?,
+                    is_active = TRUE, updated_at = NOW()
                  WHERE id = ? AND shop_id = ? AND user_id = ?
                  RETURNING id'
             );
@@ -1174,6 +1219,8 @@ try {
                 $images,
                 json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
                 $isFeatured ? 'true' : 'false',
+                $returnPolicy,
+                $returnWindowDays,
                 (int)$existingProductId,
                 (int)$shopId,
                 $userId,
@@ -1184,9 +1231,10 @@ try {
                     shop_id, user_id, catalog_product_id, category_id, product_type_id, name, category, product_type,
                     description, price, packaging_charge_enabled, packaging_charge,
                     purchase_price, compare_at_price, stock_quantity, unit, hsn_code, hsn_description, gst_rate,
-                    images, variant_attributes, is_featured
+                        images, variant_attributes, is_featured,
+                        return_replacement_policy, return_replacement_window_days
                  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                           CAST(? AS JSONB), CAST(? AS JSONB), CAST(? AS BOOLEAN))
+                               CAST(? AS JSONB), CAST(? AS JSONB), CAST(? AS BOOLEAN), ?, ?)
                  RETURNING id'
             );
             $saveProduct->execute([
@@ -1212,6 +1260,8 @@ try {
                 $images,
                 json_encode($variant['attributes'], JSON_THROW_ON_ERROR),
                 $isFeatured ? 'true' : 'false',
+                $returnPolicy,
+                $returnWindowDays,
             ]);
         }
         $savedProductId = $saveProduct->fetchColumn();

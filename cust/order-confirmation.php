@@ -252,9 +252,9 @@ if ($orderReference !== '' && strlen($orderReference) <= 100) {
             .partner-top { flex-direction: column; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=4">
+    <link rel="stylesheet" href="/cust/theme.css?v=6">
     <link rel="stylesheet" href="/Maps/assets/order-feedback.css?v=1">
-    <script src="/cust/theme.js?v=4" defer></script>
+    <script src="/cust/theme.js?v=5" defer></script>
 </head>
 <body>
 <main class="page-shell">

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../src/ShopSession.php';
+require_once __DIR__ . '/../src/IndiaTime.php';
 ShopSession::start();
 
 if (empty($_SESSION['user_id'])) {
@@ -145,11 +146,11 @@ if ($filterError === '') {
                 WHERE allocation.shop_id = ?";
         $parameters = [(int)$shop['id']];
         if ($fromDate !== null) {
-            $sql .= ' AND orders.created_at::date >= CAST(? AS DATE)';
+            $sql .= " AND (orders.created_at AT TIME ZONE 'Asia/Kolkata')::date >= CAST(? AS DATE)";
             $parameters[] = $fromDate;
         }
         if ($toDate !== null) {
-            $sql .= ' AND orders.created_at::date <= CAST(? AS DATE)';
+            $sql .= " AND (orders.created_at AT TIME ZONE 'Asia/Kolkata')::date <= CAST(? AS DATE)";
             $parameters[] = $toDate;
         }
         if ($orderIdSearch !== '') {
@@ -502,7 +503,7 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
                             <div>
                                 <h2><?= orderHistoryEscape($order['reference']) ?></h2>
                                 <p class="muted">Order ID: <?= (int)$order['order_id'] ?></p>
-                                <p class="muted">Placed <?= orderHistoryEscape(date('M j, Y, g:i A', strtotime($order['created_at']))) ?></p>
+                                <p class="muted">Placed <?= orderHistoryEscape(IndiaTime::format($order['created_at'])) ?></p>
                             </div>
                             <div class="status-list">
                                 <span class="status status-<?= orderHistoryEscape($orderStatus) ?>">
@@ -541,12 +542,12 @@ $orderIdValue = is_string($orderIdInput) ? $orderIdInput : '';
                         <div class="history-footer">
                             <span class="muted">
                                 <?php if ($order['accepted_at'] !== null): ?>
-                                    Accepted <?= orderHistoryEscape(date('M j, Y, g:i A', strtotime($order['accepted_at']))) ?>
+                                    Accepted <?= orderHistoryEscape(IndiaTime::format($order['accepted_at'])) ?>
                                 <?php else: ?>
                                     Not yet accepted
                                 <?php endif; ?>
                                 <?php if ($order['prepared_at'] !== null): ?>
-                                    · Ready <?= orderHistoryEscape(date('M j, Y, g:i A', strtotime($order['prepared_at']))) ?>
+                                    · Ready <?= orderHistoryEscape(IndiaTime::format($order['prepared_at'])) ?>
                                 <?php endif; ?>
                             </span>
                             <strong>Items total ₹<?= number_format($orderTotal, 2) ?></strong>

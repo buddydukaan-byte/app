@@ -261,6 +261,32 @@ deliveryPortalStart('Dashboard', $auth, $person);
         const trackingApiUrl = new URL('tracking-api.php', deliveryPortalUrl);
         const acceptButtons = document.querySelectorAll('[data-accept-delivery]');
 
+        function openTracking(trackingId) {
+            const trackingUrl = new URL('tracking.php', deliveryPortalUrl);
+            trackingUrl.searchParams.set('tracking_id', String(trackingId));
+            window.location.assign(trackingUrl.href);
+        }
+
+        async function assignmentWasAccepted(trackingId) {
+            const assignmentsUrl = new URL('tracking-api.php?action=assignments', deliveryPortalUrl);
+            try {
+                const response = await fetch(assignmentsUrl.href, {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                if (!response.ok) return false;
+                const result = await response.json();
+                return Array.isArray(result.assignments) && result.assignments.some(function (assignment) {
+                    return String(assignment.id) === String(trackingId)
+                        && assignment.status !== 'pending_partner_acceptance';
+                });
+            } catch (error) {
+                console.error('Could not verify the accepted delivery assignment.', error);
+                return false;
+            }
+        }
+
         acceptButtons.forEach(function (button) {
             button.addEventListener('click', async function () {
                 const card = button.closest('[data-tracking-assignment]');
@@ -286,14 +312,23 @@ deliveryPortalStart('Dashboard', $auth, $person);
                             tracking_id: Number(button.dataset.acceptDelivery)
                         })
                     });
-                    const result = await response.json();
+                    let result;
+                    try {
+                        result = await response.json();
+                    } catch (parseError) {
+                        const trackingId = button.dataset.acceptDelivery;
+                        if (await assignmentWasAccepted(trackingId)) {
+                            status.textContent = 'Delivery accepted. Opening tracking.';
+                            openTracking(trackingId);
+                            return;
+                        }
+                        throw new Error('The server response could not be read. Refresh the dashboard to check this assignment.');
+                    }
                     if (!response.ok || !result.success) {
                         throw new Error(result.error || 'The delivery request could not be accepted.');
                     }
                     status.textContent = 'Delivery accepted. Customer tracking is updating.';
-                    const trackingUrl = new URL('tracking.php', deliveryPortalUrl);
-                    trackingUrl.searchParams.set('tracking_id', button.dataset.acceptDelivery);
-                    window.location.assign(trackingUrl.href);
+                    openTracking(button.dataset.acceptDelivery);
                 } catch (error) {
                     status.textContent = error.message || 'The delivery request could not be accepted.';
                     button.disabled = false;

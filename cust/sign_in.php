@@ -1228,8 +1228,8 @@ $isPasswordModal = in_array($step, ['password_login', 'password_reset_request', 
             .country-dropdown { left: -8px; right: -8px; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=4">
-    <script src="/cust/theme.js?v=4" defer></script>
+    <link rel="stylesheet" href="/cust/theme.css?v=6">
+    <script src="/cust/theme.js?v=5" defer></script>
 </head>
 <body class="<?= $isPasswordModal ? 'modal-mode' : '' ?>">
     <div class="auth-container" role="<?= $isPasswordModal ? 'dialog' : 'main' ?>" <?= $isPasswordModal ? 'aria-modal="true" aria-labelledby="authTitle"' : '' ?>>

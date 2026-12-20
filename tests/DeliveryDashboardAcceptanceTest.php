@@ -20,9 +20,12 @@ foreach ([
     'fetch(trackingApiUrl.href',
     "action: 'status'",
     "status: 'assigned'",
+    'async function assignmentWasAccepted(trackingId)',
+    "new URL('tracking-api.php?action=assignments', deliveryPortalUrl)",
+    "assignment.status !== 'pending_partner_acceptance'",
     "window.location.assign(",
     "new URL('tracking.php', deliveryPortalUrl)",
-    "trackingUrl.searchParams.set('tracking_id', button.dataset.acceptDelivery)",
+    "trackingUrl.searchParams.set('tracking_id', String(trackingId))",
 ] as $fragment) {
     if (!str_contains($dashboard, $fragment)) {
         throw new RuntimeException('Dashboard acceptance fragment is missing: ' . $fragment);
@@ -55,6 +58,10 @@ foreach ([
     if (!str_contains($trackingApi, $fragment)) {
         throw new RuntimeException('Acceptance API fragment is missing: ' . $fragment);
     }
+}
+if (strpos($trackingApi, "ini_set('display_errors', '0');") === false
+    || strpos($trackingApi, "ini_set('display_errors', '0');") > strpos($trackingApi, "require_once __DIR__ . '/../src/DeliveryAuth.php';")) {
+    throw new RuntimeException('The tracking API must not leak PHP warning markup into JSON responses.');
 }
 
 foreach ([

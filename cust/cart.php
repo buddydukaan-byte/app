@@ -828,8 +828,8 @@ $googleMapsMapIdJson = json_encode(
             .quantity-value { min-width: 26px; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=4">
-    <script src="/cust/theme.js?v=4" defer></script>
+    <link rel="stylesheet" href="/cust/theme.css?v=6">
+    <script src="/cust/theme.js?v=5" defer></script>
 </head>
 <body>
     <header class="site-header">

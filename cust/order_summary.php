@@ -63,6 +63,7 @@ $orderId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
 $order = null;
 $items = [];
 $hasInvoices = false;
+$isDelivered = false;
 $pageError = '';
 $customerId = (int)$_SESSION['customer_id'];
 
@@ -76,7 +77,7 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
             'SELECT orders.id, orders.order_reference, orders.subtotal, orders.delivery_fee,
                     orders.platform_fee, orders.total, orders.currency, orders.status,
                     orders.payment_status, orders.created_at,
-                    tracking.status AS tracking_status
+                    tracking.status AS tracking_status, tracking.delivered_at
              FROM customer_orders AS orders
              LEFT JOIN delivery_tracking_sessions AS tracking
                ON tracking.order_reference = orders.order_reference
@@ -95,6 +96,8 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
                         order_item.product_type, order_item.unit, order_item.quantity,
                         order_item.unit_price, order_item.packaging_charge, order_item.line_total,
                         order_item.hsn_code, order_item.hsn_description, order_item.gst_rate,
+                        order_item.return_replacement_policy_snapshot,
+                        order_item.return_replacement_window_days_snapshot,
                         product.images AS product_images
                  FROM customer_order_items AS order_item
                  LEFT JOIN products AS product
@@ -105,7 +108,8 @@ if ($orderId === false || $orderId === null || $orderId < 1) {
             $itemStatement->execute([(int)$order['id']]);
             $items = $itemStatement->fetchAll(PDO::FETCH_ASSOC);
 
-            if ($order['tracking_status'] === 'delivered' || $order['status'] === 'delivered') {
+            $isDelivered = $order['tracking_status'] === 'delivered' || $order['status'] === 'delivered';
+            if ($isDelivered) {
                 CustomerInvoiceService::issueForDeliveredOrder($pdo, (int)$order['id']);
                 $invoiceStatement = $pdo->prepare(
                     'SELECT id
@@ -201,26 +205,15 @@ $packagingChargesTotal = array_sum(array_map(
             .totals { padding: 18px 16px; }
         }
     </style>
-    <link rel="stylesheet" href="/cust/theme.css?v=5">
-    <script src="/cust/theme.js?v=4" defer></script>
-    <script src="/cust/cart-nav.js?v=1" defer></script>
+    <link rel="stylesheet" href="theme.css?v=6">
+    <script src="theme.js?v=5" defer></script>
+    <script src="cart-nav.js?v=1" defer></script>
 </head>
-<body>
-    <header class="site-header">
-        <div class="header-inner">
-            <a class="brand" href="/index.php" aria-label="BuddyDukaan home">
-                <span class="brand-mark" aria-hidden="true">B</span>
-                BuddyDukaan
-            </a>
-            <a class="back-link" href="/cust/history.php">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6"></path>
-                    <path d="M9 12h12"></path>
-                </svg>
-                Back to orders
-            </a>
-        </div>
-    </header>
+<body class="customer-app">
+    <?php
+    $customerNavActive = 'orders';
+    require __DIR__ . '/customer-nav.php';
+    ?>
     <main>
         <?php if ($pageError !== ''): ?>
             <p class="notice" role="alert"><?= customerOrderSummaryEscape($pageError) ?></p>
@@ -328,15 +321,19 @@ $packagingChargesTotal = array_sum(array_map(
                     </div>
                 </div>
             </section>
-            <?php if ($hasInvoices): ?>
-                <section class="invoice-list" aria-label="Invoices and receipts">
+            <section class="invoice-list" aria-label="Invoices and returns">
+                <?php if ($hasInvoices): ?>
                     <a
                         class="button button-primary"
                         href="/cust/download_invoice.php?order_id=<?= (int)$order['id'] ?>"
                         aria-label="Download consolidated invoice PDF"
                     >Download Invoice</a>
-                </section>
-            <?php endif; ?>
+                <?php endif; ?>
+                <a
+                    class="button button-secondary"
+                    href="return-replacement-request.php?order_id=<?= (int)$order['id'] ?>"
+                >Return or Replacement</a>
+            </section>
         <?php endif; ?>
     </main>
     <script>

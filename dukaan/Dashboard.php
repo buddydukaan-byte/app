@@ -2084,6 +2084,15 @@ $googleMapsApiKeyJson = json_encode(
                                     let productCatalogRequestId = 0;
                                     let productTypeRequestId = 0;
 
+                                    function syncProductReturnPolicy(modal) {
+                                        const selectedOptions = modal.querySelectorAll('input[name="return_replacement_options[]"]:checked');
+                                        const windowInput = modal.querySelector('#product_return_replacement_window_days');
+                                        const needsWindow = selectedOptions.length > 0;
+                                        windowInput.disabled = !needsWindow;
+                                        windowInput.required = Boolean(needsWindow);
+                                        modal.querySelector('#product-return-window-group').hidden = !needsWindow;
+                                    }
+
                                     function openAddProductModal(product = null) {
                                         productTypeSelection = '';
                                         productTypes = [];
@@ -2228,6 +2237,16 @@ $googleMapsApiKeyJson = json_encode(
                                                                 <label for="product_description">Description</label>
                                                                 <textarea id="product_description" name="product_description" rows="3"></textarea>
                                                             </div>
+                                                            <fieldset class="form-group form-group-full" style="border:0;padding:0;margin:0;">
+                                                                <legend style="font-weight:600;margin-bottom:8px;">Return or replacement policy</legend>
+                                                                <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="return_replacement_options[]" value="return" style="width:auto;margin:0;padding:0;"> Allow Return</label>
+                                                                <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="return_replacement_options[]" value="replacement" style="width:auto;margin:0;padding:0;"> Allow Replacement</label>
+                                                                <small>Select either or both. Leave both unchecked for no return or replacement. Eligible days are counted from delivery and apply to all variants.</small>
+                                                            </fieldset>
+                                                            <div class="form-group form-group-full" id="product-return-window-group" hidden>
+                                                                <label for="product_return_replacement_window_days">Eligible for (days after delivery) <span class="required">*</span></label>
+                                                                <input type="number" id="product_return_replacement_window_days" name="return_replacement_window_days" min="1" max="2147483647" step="1" disabled>
+                                                            </div>
                                                         </div>
                                                     </form>
                                                 </div>
@@ -2238,6 +2257,10 @@ $googleMapsApiKeyJson = json_encode(
                                             </div>
                                         `;
                                         document.body.appendChild(modal);
+                                        modal.querySelectorAll('input[name="return_replacement_options[]"]').forEach(input => {
+                                            input.addEventListener('change', () => syncProductReturnPolicy(modal));
+                                        });
+                                        syncProductReturnPolicy(modal);
                                         initializeProductHsnLookup(modal, product);
                                         populateProductCategories();
                                         populateProductTypes();
@@ -2476,6 +2499,18 @@ $googleMapsApiKeyJson = json_encode(
                                         modal.querySelector('#add-product-variant').hidden = true;
                                         modal.querySelector('#editing-product-name').textContent = product.name + ' · ' + product.category;
                                         form.elements.product_description.value = product.description ?? '';
+                                        const returnPolicy = ['return', 'replacement', 'both'].includes(product.return_replacement_policy)
+                                            ? product.return_replacement_policy
+                                            : 'none';
+                                        const allowedReturnOptions = returnPolicy === 'both'
+                                            ? ['return', 'replacement']
+                                            : (returnPolicy === 'none' ? [] : [returnPolicy]);
+                                        form.querySelectorAll('input[name="return_replacement_options[]"]').forEach(input => {
+                                            input.checked = allowedReturnOptions.includes(input.value);
+                                        });
+                                        form.elements.return_replacement_window_days.value =
+                                            product.return_replacement_window_days ?? '';
+                                        syncProductReturnPolicy(modal);
                                         const featuredInput = form.elements.is_featured;
                                         const featuredValue = product.is_featured;
                                         featuredInput.checked = featuredValue === true || featuredValue === 1
