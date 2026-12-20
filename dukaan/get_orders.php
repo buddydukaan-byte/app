@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../src/ShopSession.php';
+require_once __DIR__ . '/../src/IndiaTime.php';
 ShopSession::start();
 
 function getOrdersRespondJson(int $status, array $response): void
@@ -149,7 +150,8 @@ function getShopOrderRows(PDO $db, int $shopId): array
 {
     $statement = $db->prepare(
         "SELECT allocation.id AS allocation_id, orders.id AS order_id,
-                orders.order_reference, orders.created_at, orders.created_at::date AS placed_on,
+                orders.order_reference, orders.created_at,
+                (orders.created_at AT TIME ZONE 'Asia/Kolkata')::date AS placed_on,
                 allocation.shop_order_status, allocation.shop_accepted_at,
                 allocation.shop_accept_by, allocation.shop_prepare_by,
                 allocation.shop_prepared_at,
@@ -252,7 +254,7 @@ if (isset($_GET['poll'])) {
             && (($_GET['force_html'] ?? '') === '1' || $knownIds !== $pendingIds)
         ) {
             $pollOrders = getShopOrderRows($db, (int)$shop['id']);
-            $today = (string)$db->query('SELECT CURRENT_DATE::text')->fetchColumn();
+            $today = IndiaTime::today();
             ob_start();
             renderShopOrderSections($pollOrders, (string)$_SESSION['shop_orders_csrf'], (int)$shop['id'], $today);
             $response['orders_html'] = ob_get_clean();
@@ -283,7 +285,7 @@ $pendingOrders = array_values(array_filter(
         return $order['status'] === 'pending';
     }
 ));
-$today = (string)$db->query('SELECT CURRENT_DATE::text')->fetchColumn();
+$today = IndiaTime::today();
 $acceptedOrders = array_values(array_filter(
     $orders,
     static function (array $order) use ($today): bool {
@@ -311,7 +313,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
     $deadlineAt = $isPending
         ? $order['accept_by']
         : ($order['status'] === 'accepted' ? $order['prepare_by'] : null);
-    $deadlineTimestamp = $deadlineAt === null ? null : strtotime($deadlineAt);
+    $deadlineTimestamp = $deadlineAt === null ? null : IndiaTime::timestamp($deadlineAt);
     $deadlineOverdue = $deadlineTimestamp !== null && $deadlineTimestamp <= time();
     $deadlineActiveLabel = $isPending ? 'Accept within' : 'Prepare within';
     $deadlineOverdueLabel = $isPending
@@ -322,7 +324,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
         <div class="order-heading">
             <div class="order-identity">
                 <h3><?= getOrdersEscape($order['reference']) ?></h3>
-                <p class="muted"><?= getOrdersEscape(date('M j, Y, g:i A', strtotime($order['created_at']))) ?></p>
+                <p class="muted"><?= getOrdersEscape(IndiaTime::format($order['created_at'])) ?></p>
             </div>
             <?php if ($deadlineTimestamp !== null): ?>
                 <?php $remainingSeconds = $deadlineTimestamp - time(); ?>
@@ -336,7 +338,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                     <strong class="deadline-countdown"><?= $deadlineOverdue ? 'Overdue by ' : '' ?><?= getOrdersCountdown(abs($remainingSeconds)) ?></strong>
                     <span class="deadline-at">
                         <?= $isPending ? 'Accept by' : 'Ready by' ?>
-                        <?= getOrdersEscape(date('M j, Y, g:i A', $deadlineTimestamp)) ?>
+                        <?= getOrdersEscape(IndiaTime::format($deadlineAt)) ?>
                     </span>
                 </div>
             <?php elseif ($isReady): ?>
@@ -390,7 +392,7 @@ function renderShopOrder(array $order, string $csrfToken, int $shopId, bool $isP
                 <span class="action-status" role="status" aria-live="polite"></span>
             </form>
         <?php elseif ($order['accepted_at'] !== null): ?>
-            <p class="muted accepted-time">Accepted <?= getOrdersEscape(date('M j, Y, g:i A', strtotime($order['accepted_at']))) ?></p>
+            <p class="muted accepted-time">Accepted <?= getOrdersEscape(IndiaTime::format($order['accepted_at'])) ?></p>
         <?php endif; ?>
     </article>
     <?php
@@ -707,6 +709,7 @@ function renderShopOrderSections(array $orders, string $csrfToken, int $shopId, 
                         <?php endif; ?>
                     </div>
                     <a class="nav-menu-link" href="get_orders.php?shop_id=<?= (int)$shop['id'] ?>" aria-current="page">Get the Orders</a>
+                    <a class="nav-menu-link" href="return_replacement.php?shop_id=<?= (int)$shop['id'] ?>">Return and Replacement Requests</a>
                     <a class="nav-menu-link" href="orders_history.php?shop_id=<?= (int)$shop['id'] ?>">Orders History</a>
                     <a class="nav-menu-link" href="inventory.php?shop_id=<?= (int)$shop['id'] ?>">Inventory Management</a>
                     <a class="nav-menu-link" href="Dashboard.php?tab=dashboard">Dashboard</a>

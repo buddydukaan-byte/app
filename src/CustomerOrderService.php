@@ -169,6 +169,7 @@ final class CustomerOrderService
                         p.name, p.price, p.packaging_charge_enabled, p.packaging_charge,
                         p.purchase_price, p.unit, p.stock_quantity, p.is_active,
                         p.hsn_code, p.hsn_description, p.gst_rate,
+                        p.return_replacement_policy, p.return_replacement_window_days,
                         s.name AS shop_name, s.is_active AS shop_is_active,
                         s.is_online, s.latitude, s.longitude, s.delivery_mode,
                         s.delivery_fee, s.free_delivery_above, s.min_order_amount,
@@ -298,6 +299,10 @@ final class CustomerOrderService
                         ? (string)$offer['hsn_description']
                         : null,
                     'gst_rate' => $offer['gst_rate'] !== null ? (float)$offer['gst_rate'] : null,
+                    'return_replacement_policy' => (string)$offer['return_replacement_policy'],
+                    'return_replacement_window_days' => $offer['return_replacement_window_days'] === null
+                        ? null
+                        : (int)$offer['return_replacement_window_days'],
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
                     'packaging_charge' => $packagingCharge,
@@ -526,8 +531,10 @@ final class CustomerOrderService
                 'INSERT INTO customer_order_items
                     (order_id, product_id, shop_id, product_name, shop_name,
                      product_type, unit, quantity, unit_price, packaging_charge, line_total, delivery_mode,
-                     hsn_code, hsn_description, gst_rate)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     hsn_code, hsn_description, gst_rate,
+                     return_replacement_policy_snapshot, return_replacement_window_days_snapshot,
+                     return_replacement_policy_snapshot_captured)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)'
             );
             $decreaseStock = $this->db->prepare(
                 'UPDATE products
@@ -562,6 +569,8 @@ final class CustomerOrderService
                     $line['hsn_code'],
                     $line['hsn_description'],
                     $line['gst_rate'],
+                    $line['return_replacement_policy'],
+                    $line['return_replacement_window_days'],
                 ]);
                 $insertLine->closeCursor();
             }
