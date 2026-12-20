@@ -15,11 +15,12 @@ if ($dashboard === false || $trackingService === false || $trackingApi === false
 foreach ([
     'data-accept-delivery',
     'Accept delivery request',
-    "fetch('tracking-api.php'",
+    "\$_SERVER['SCRIPT_NAME']",
+    "fetch(deliveryPortalPath + '/tracking-api.php'",
     "action: 'status'",
     "status: 'assigned'",
     "window.location.assign(",
-    "'tracking.php?tracking_id='",
+    "deliveryPortalPath + '/tracking.php?tracking_id='",
 ] as $fragment) {
     if (!str_contains($dashboard, $fragment)) {
         throw new RuntimeException('Dashboard acceptance fragment is missing: ' . $fragment);
